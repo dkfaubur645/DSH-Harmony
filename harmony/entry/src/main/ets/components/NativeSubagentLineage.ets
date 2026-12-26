@@ -1,6 +1,7 @@
 import { NativeDesign } from '../services/NativeDesign';
 import { NativeMotion } from '../services/NativeMotion';
 import { NativeSubagentEntry, nativeSubagentCanOpen, nativeSubagentModeLabel,
+  nativeSubagentTitle, nativeSubagentPageSize,
   nativeSubagentOneShot, nativeSubagentContinuable, nativeSubagentExternal } from '../services/NativeModeSubagent';
 import { DSHIcon } from './DSHIcon';
 
@@ -8,10 +9,11 @@ import { DSHIcon } from './DSHIcon';
 export struct NativeSubagentLineage {
   dark: boolean = false;
   title: string = '子智能体';
-  entries: NativeSubagentEntry[] = [];
+  @Prop entries: NativeSubagentEntry[] = [];
+  @State private visibleCount: number = nativeSubagentPageSize;
   currentId: string = '';
-  loading: boolean = false;
-  error: string = '';
+  @Prop loading: boolean = false;
+  @Prop error: string = '';
   maxHeight: number = 420;
   bottomInset: number = 0;
   onClose: () => void = (): void => {};
@@ -57,7 +59,7 @@ export struct NativeSubagentLineage {
           .backgroundColor(this.currentId === entry.id ?
             NativeDesign.selection(this.dark) : NativeDesign.field(this.dark))
         Column({ space: 2 }) {
-          Text(entry.label || entry.id)
+          Text(nativeSubagentTitle(entry))
             .fontSize(NativeDesign.fontCompact)
             .fontWeight(this.currentId === entry.id ? FontWeight.Medium : FontWeight.Regular)
             .maxLines(1)
@@ -89,8 +91,9 @@ export struct NativeSubagentLineage {
     .backgroundColor(this.currentId === entry.id ?
       NativeDesign.selection(this.dark) : Color.Transparent)
     .enabled(nativeSubagentCanOpen(entry))
+    .id('subagent-row-' + entry.id)
     .opacity(nativeSubagentCanOpen(entry) ? 1 : 0.58)
-    .accessibilityText((entry.label || entry.id) + '，' +
+    .accessibilityText(nativeSubagentTitle(entry) + '，' +
       nativeSubagentModeLabel(entry.mode) + (entry.running ? '，正在运行' : '') +
       (nativeSubagentCanOpen(entry) ? '' : '，不可打开'))
     .onClick((): void => {
@@ -141,10 +144,15 @@ export struct NativeSubagentLineage {
           .height(NativeDesign.standardRow).padding({ left: NativeDesign.rowInset })
       } else {
         List({ space: 1 }) {
-          ForEach(this.entries, (entry: NativeSubagentEntry) => {
+          ForEach(this.entries.slice(0, this.visibleCount), (entry: NativeSubagentEntry) => {
             ListItem() { this.row(entry) }
-          }, (entry: NativeSubagentEntry): string => entry.id)
+          }, (entry: NativeSubagentEntry): string => entry.id + ':' + entry.mode + ':' +
+            (entry.running ? '1' : '0') + ':' + nativeSubagentTitle(entry))
         }
+        .id('subagent-lineage-list')
+        .onReachEnd((): void => {
+          if (this.visibleCount < this.entries.length) this.visibleCount += nativeSubagentPageSize;
+        })
         .width('100%')
         .layoutWeight(1)
         .scrollBar(BarState.Auto)

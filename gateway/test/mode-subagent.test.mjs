@@ -73,6 +73,84 @@ test('subagent projections are bounded, allowlisted and preserve an explicit nul
   }), null);
 });
 
+test('DSH 0.4 named subagents remain navigable beyond the first hundred rows', () => {
+  const model = loadModeModel();
+  const rows = Array.from({ length: 128 }, (_, index) => ({
+    id: 'task-' + index, createdAt: index, mode: 'continuable', label: 'Review',
+    name: 'reviewer-' + (index + 1)
+  }));
+  const catalog = normalizeSubagentCatalog([...rows, rows[0]]);
+  assert.equal(catalog.length, 128);
+  assert.equal(model.nativeSubagentPageSize, 50);
+  const target = catalog[100];
+  assert.equal(model.nativeSubagentTitle(target), 'reviewer-101 · Review');
+  assert.equal(model.nativeSubagentCanOpen(target), true);
+  assert.equal(model.nativeSubagentAddress('parent', target.id, target.mode).childSessionId, 'task-100');
+  const [external] = normalizeSubagentCatalog([{ ...target, mode: 'external' }]);
+  assert.equal(external.name, 'reviewer-101');
+  assert.equal(model.nativeSubagentCanOpen(external), false);
+  for (const name of ['lead', 'not a name', 'a'.repeat(33), undefined]) {
+    const [unnamed] = normalizeSubagentCatalog([{ ...target, name }]);
+    assert.equal(unnamed.name, undefined);
+    assert.equal(model.nativeSubagentTitle(unnamed), 'Review');
+  }
+});
+
+test('HTTP snapshots, list hints and websocket frames use per-field session watermarks', async () => {
+  const { NativeSessionProjections, NativeSubagentEntry } = loadModeModel();
+  const source = readFileSync(new URL('../components/NativeWorkspace.ets', services), 'utf8');
+  const methods = source.slice(source.indexOf('private projectionValueFor('), source.indexOf('private currentSubagentReadOnlyReason(')) +
+    source.slice(source.indexOf('private async loadSelectedProjections('), source.indexOf('private openSubagent('));
+  const output = ts.transpileModule('class Workspace { ' + methods + ' }\nnew Workspace()', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  });
+  const workspace = Object.assign(vm.runInNewContext(output.outputText, {
+    NativeSessionProjections, NativeSubagentEntry, nativePermissionSelectionFromValue: value => value
+  }), { mounted: true, selected: 'a', sessions: [], selectionGeneration: 1,
+    projectionValues: new Map(), refreshTaskPlan() {}, client: {} });
+  const stale = { plan: { active: false }, subagentCatalog: [{ id: 'stale' }],
+    permissions: { currentValue: 'read-only' }, subagentKnown: true, subagent: { label: 'stale' },
+    subagentTiming: { settledMs: 10 }, todosRaw: 'old' };
+  workspace.mergeSessionProjection({ id: 'a', projectionKind: 'cached', projectionAsOfSeq: 999, projections: stale });
+  let resolve;
+  workspace.client.projections = () => new Promise(done => { resolve = done; });
+  const pending = workspace.loadSelectedProjections();
+  for (const frame of [
+    { type: 'subagent-catalog', catalog: [{ id: 'live' }] }, { type: 'plan', plan: { active: true } },
+    { type: 'subagent-identity', identity: null }, { type: 'subagent-timing', timing: { settledMs: 11 } },
+    { type: 'permission', selection: { currentValue: 'workspace-write' } }
+  ]) workspace.applyModeProjectionFrame('a', { ...frame, projectionSeq: 11 });
+  workspace.applyTodosProjection('a', 'live', 11);
+  resolve({ kind: 'sequenced', asOfSeq: 10, values: stale });
+  await pending;
+  workspace.mergeSessionProjection({ id: 'a', projectionKind: 'sequenced', projectionAsOfSeq: 10, projections: stale });
+  workspace.mergeSessionProjection({ id: 'a', projectionKind: 'cached', projectionAsOfSeq: 999, projections: stale });
+  const state = workspace.projectionValueFor('a');
+  assert.equal(state.plan.active, true);
+  assert.equal(state.subagentCatalog[0].id, 'live');
+  assert.equal(state.subagent, null);
+  assert.equal(state.subagentTiming.settledMs, 11);
+  assert.equal(state.permissions.currentValue, 'workspace-write');
+  assert.equal(state.todosRaw, 'live');
+  const abandoned = workspace.loadSelectedProjections();
+  workspace.selected = 'b';
+  workspace.selectionGeneration++;
+  workspace.applyModeProjectionFrame('b', { type: 'subagent-catalog', catalog: [], projectionSeq: 1 });
+  workspace.selected = 'a';
+  workspace.selectionGeneration++;
+  resolve({ kind: 'sequenced', asOfSeq: 15, values: stale });
+  await abandoned;
+  assert.equal(state.subagentCatalog[0].id, 'live');
+  workspace.mergeSessionProjection({ id: 'a', projectionKind: 'sequenced', projectionAsOfSeq: 14,
+    projections: { plan: { active: false } } });
+  assert.equal(state.plan.active, false);
+  assert.equal(state.subagentCatalog[0].id, 'live');
+  state.merge({ subagentCatalog: [] }, 'sequenced', 13, true);
+  assert.equal(state.plan.active, false);
+  assert.equal(state.subagentCatalog.length, 0);
+  assert.equal(state.subagentTiming, null);
+});
+
 test('subagent addresses reject external, self and malformed modes', () => {
   assert.deepEqual(normalizeSubagentAddress({
     kind: 'subagent',

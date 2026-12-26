@@ -428,6 +428,34 @@ if ($longEntryBounds.Right -gt $longMoreBounds.Left + 2) {
 }
 Assert-LayoutBottomSafe $longLayout
 Capture-Screen 'plan-visible-long-count'
+Invoke-Click $longEntry
+$list = Wait-Query-ById 'lineage-long-list' 'subagent-lineage-list' 'text'
+$listBounds = Get-Bounds $list
+$fromY = [int]($listBounds.Top + $listBounds.Height * 0.82)
+$toY = [int]($listBounds.Top + $listBounds.Height * 0.22)
+$namedRow = $null
+for ($step = 0; $step -lt 40; $step++) {
+  $layout = Dump-Layout "lineage-page-$step"
+  try {
+    $candidate = Query-Node-ById $layout 'subagent-row-showcase-child-continuable' 'clickable'
+    if ($candidate.y -gt $listBounds.Top -and $candidate.y -lt $listBounds.Bottom) {
+      $namedRow = $candidate
+      break
+    }
+  } catch {
+    if ($_.Exception.Message -notmatch 'expected 1, got 0') { throw }
+  }
+  & $hdc -t $Device shell "uitest uiInput swipe $($list.x) $fromY $($list.x) $toY 450" | Out-Null
+  Start-Sleep -Milliseconds 600
+}
+if (-not $namedRow) { throw 'The named child at position 101 was not reachable.' }
+$null = Query-Node $layout 'reviewer-101 · 可继续检查' 'text'
+Capture-Screen 'lineage-child-101'
+Invoke-Click $namedRow
+$null = Wait-Query-ById 'lineage-child-101-open' 'workspace-subagent-back' 'clickable'
+$null = Wait-Query-Node 'lineage-child-101-composer' '发送消息…' 'text'
+Capture-Screen 'lineage-child-101-open'
+Return-To-ParentConversation
 
 Launch-Fixture -Screen 'lineage' -State 'plan-subagent' -Theme 'dark'
 $lineageLayout = Dump-Layout 'lineage-open'
@@ -508,6 +536,20 @@ $null = Query-Node-ById $requestedChildLayout 'workspace-subagent-back' 'clickab
 $null = Query-Node $requestedChildLayout '计划与子智能体' 'text' 1
 Capture-Screen 'requested-child-root'
 
+& $hdc -t $Device shell "aa force-stop $bundle" | Out-Null
+Start-Sleep -Milliseconds 500
+$requestedSideLaunch = "aa start -a EntryAbility -b $bundle -m entry " +
+  '--ps storeShowcase true --ps showcaseScreen conversation ' +
+  '--ps showcaseState plan-subagent-long-count --ps showcaseTheme dark --ps sessionId showcase-side'
+& $hdc -t $Device shell $requestedSideLaunch | Out-Null
+$sidebar = Wait-Query-ById 'requested-side-root' 'workspace-sidebar' 'clickable' 1 15000
+$null = Wait-Query-Node 'requested-side-title' '计划与子智能体标题很长时优先压缩标题并保留数量' 'text'
+Capture-Screen 'requested-side-root'
+Invoke-Click $sidebar
+$sideLayout = Dump-Layout 'side-absent'
+$null = Query-Node $sideLayout '仅限侧会话' 'text' 0
+Capture-Screen 'side-absent'
+
 $processId = ((& $hdc -t $Device shell "pidof $bundle") -join ' ').Trim()
 if (-not $processId) {
   throw 'The application process exited during mode/subagent E2E.'
@@ -528,6 +570,8 @@ $manifest = [ordered]@{
     subagentCountSharesTitleRow = $true
     subagentEntryUsesCompactIconAndCount = $true
     subagentLongCountExpandsLeftAndCompressesTitle = $true
+    namedChild101CanOpen = $true
+    requestedSideRouteFallsBackAndSideIsHidden = $true
     subagentPressedSurfaceIsCompactCapsule = $true
     childPageHasNoSidebarEntry = $true
     coldStartLandsOnFirstLevelConversation = $true

@@ -22,10 +22,18 @@ export function nativePlanTargetActive(plan: NativePlanProjection | null): boole
 
 export class NativeSubagentEntry {
   id: string = '';
+  name: string = '';
   createdAt: number = 0;
   mode: string = nativeSubagentUnknown;
   label: string = '';
   running: boolean = false;
+}
+
+export const nativeSubagentPageSize: number = 50;
+
+export function nativeSubagentTitle(entry: NativeSubagentEntry): string {
+  if (!entry.name) return entry.label || entry.id;
+  return entry.label && entry.label !== entry.name ? entry.name + ' · ' + entry.label : entry.name;
 }
 
 export class NativeSubagentIdentity {
@@ -47,6 +55,8 @@ export class NativeSubagentTiming {
 }
 
 export class NativeSubagentProjectionValues {
+  todosRaw: string = '';
+  todosSeq: number = -1;
   plan: NativePlanProjection | null = null;
   subagentCatalog: NativeSubagentEntry[] | null = null;
   subagent: NativeSubagentIdentity | null = null;
@@ -56,6 +66,8 @@ export class NativeSubagentProjectionValues {
 }
 
 export class NativeProjectionSnapshot {
+  fileHostId?: string;
+  fileRoot?: string;
   kind: string = 'sequenced';
   asOfSeq: number = -1;
   values: NativeSubagentProjectionValues = new NativeSubagentProjectionValues();
@@ -162,13 +174,44 @@ export function nativeSubagentDuration(ms: number, now: number,
 export class NativeProjectionSequence {
   private values: Map<string, number> = new Map<string, number>();
   accept(key: string, seq: number): boolean {
-    if (!Number.isSafeInteger(seq) || seq < 0) return true;
     const previous = this.values.get(key);
+    if (!Number.isSafeInteger(seq) || seq < 0) return previous === undefined;
     if (previous !== undefined && seq <= previous) return false;
     this.values.set(key, seq);
     return true;
   }
   clear(): void {
     this.values.clear();
+  }
+}
+
+/** Per-session field watermarks live exactly as long as the values they protect. */
+export class NativeSessionProjections extends NativeSubagentProjectionValues {
+  sequence: NativeProjectionSequence = new NativeProjectionSequence();
+
+  merge(source: NativeSubagentProjectionValues, kind: string, asOfSeq: number,
+    complete: boolean): void {
+    const seq = kind === 'sequenced' ? asOfSeq : -1;
+    const authoritative = complete && Number.isSafeInteger(seq) && seq >= 0;
+    if ((source.plan || authoritative) && this.sequence.accept('plan', seq)) {
+      this.plan = source.plan || null;
+    }
+    if ((source.subagentCatalog || authoritative) && this.sequence.accept('subagentCatalog', seq)) {
+      this.subagentCatalog = source.subagentCatalog || null;
+    }
+    if ((source.subagentKnown || authoritative) && this.sequence.accept('subagent', seq)) {
+      this.subagentKnown = source.subagentKnown === true;
+      this.subagent = source.subagent || null;
+    }
+    if ((source.subagentTiming || authoritative) && this.sequence.accept('subagentTiming', seq)) {
+      this.subagentTiming = source.subagentTiming || null;
+    }
+    if ((source.permissions || authoritative) && this.sequence.accept('permission', seq)) {
+      this.permissions = source.permissions || null;
+    }
+    if ((source.todosRaw || authoritative) && this.sequence.accept('todos', seq)) {
+      this.todosRaw = source.todosRaw || '';
+      this.todosSeq = seq;
+    }
   }
 }
