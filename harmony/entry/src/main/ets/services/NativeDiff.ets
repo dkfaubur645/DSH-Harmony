@@ -249,6 +249,7 @@ function nativeDiffUncached(tool: NativeMessage): NativeDiffDocument {
   const settled = tool.phase === 'result' || tool.status === 'success';
   if (settled && meta['diffs'] !== undefined) {
     const result = explicitDiffs(meta['diffs'], fallbackPath);
+    if (tool.toolName === 'write' && meta['operation'] === 'update') return result;
     if (result.matched) return result;
   }
   if (args['diffs'] !== undefined) {

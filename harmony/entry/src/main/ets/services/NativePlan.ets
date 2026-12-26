@@ -69,18 +69,25 @@ export function nativePlanDocument(tool: NativeMessage): NativePlanDocument {
   return document;
 }
 
-/** Select the newest complete todo_write update from a projected transcript. */
-export function nativeLatestPlan(rows: NativeMessage[]): NativePlanDocument {
-  let latest = new NativePlanDocument();
-  const visit = (row: NativeMessage): void => {
-    if (row.role === 'tool' && row.toolName === 'todo_write') {
-      const candidate = nativePlanDocument(row);
-      if (candidate.parsed) latest = candidate;
+/** The Dock follows committed Host snapshots. Tool arguments are previews only. */
+export function nativeLatestPlan(rows: NativeMessage[], todosRaw: string = '',
+  todosSeq: number = -1): NativePlanDocument {
+  const document = new NativePlanDocument();
+  let raw = todosRaw;
+  for (let index = rows.length - 1; index >= 0; index--) {
+    const row = rows[index];
+    if (todosRaw && row.seq <= todosSeq) break;
+    if (row.eventType === 'turn/start') return document;
+    if (row.eventType === 'todo/write') {
+      raw = row.detail;
+      break;
     }
-    row.children.forEach(visit);
-  };
-  rows.forEach(visit);
-  return latest;
+  }
+  if (!raw || raw === 'null') return document;
+  const payload = parsePlan(raw);
+  document.parsed = payload.recognized;
+  document.items = payload.items;
+  return document;
 }
 
 export function nativePlanProgress(document: NativePlanDocument): string {
