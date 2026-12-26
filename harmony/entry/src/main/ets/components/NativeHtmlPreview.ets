@@ -191,15 +191,16 @@ export struct NativeHtmlPreview {
   private async openLocal(path: string): Promise<void> {
     try {
       const target = await this.client.resolveWorkspaceTarget(this.sessionId, path);
-      if (target.kind !== 'file' && target.kind !== 'directory') {
+      if (target.kind !== 'file' && target.kind !== 'browser') {
         if (this.mounted) this.getUIContext().getPromptAction().showToast({
           message: '文件或文件夹不可用', duration: 1500
         });
         return;
       }
       const request = new NativeFileViewRequest();
-      request.kind = target.kind === 'directory' ? 'browser' : 'file';
+      request.kind = target.kind;
       request.sessionId = this.sessionId;
+      request.hostId = this.client.fileHost(this.sessionId);
       request.path = target.path;
       request.requestId = util.generateRandomUUID();
       AppStorage.setOrCreate<string>('nativeFileViewPayload', JSON.stringify(request));

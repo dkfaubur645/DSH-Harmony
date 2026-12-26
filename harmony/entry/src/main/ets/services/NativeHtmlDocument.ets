@@ -19,9 +19,9 @@ function normalizePath(value: string): string {
 }
 
 function directoryOf(path: string): string {
-  const clean = path.replace(/\\/g, '/').replace(/^\/+/, '');
+  const clean = path.replace(/\\/g, '/');
   const slash = clean.lastIndexOf('/');
-  return slash >= 0 ? clean.slice(0, slash) : '';
+  return slash >= 0 ? clean.slice(0, slash + 1) : '';
 }
 
 export function nativeHtmlResolveReference(documentPath: string, reference: string): string {
@@ -33,7 +33,12 @@ export function nativeHtmlResolveReference(documentPath: string, reference: stri
   try { decoded = decodeURIComponent(withoutSuffix); } catch (_) {}
   if (decoded.startsWith('/')) return normalizePath(decoded);
   const directory = directoryOf(documentPath);
-  return normalizePath(directory ? directory + '/' + decoded : decoded);
+  const normalized = normalizePath(directory + decoded);
+  if (!normalized) return '';
+  if (directory.startsWith('//')) return '//' + normalized;
+  if (directory.startsWith('/')) return '/' + normalized;
+  if (/^[a-z]:\//i.test(directory) && !/^[a-z]:\//i.test(normalized)) return '';
+  return normalized;
 }
 
 export function nativeHtmlMimeType(path: string): string {

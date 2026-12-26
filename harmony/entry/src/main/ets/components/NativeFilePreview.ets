@@ -111,7 +111,7 @@ export struct NativeFilePreview {
   private enforceCacheLimit(): void {
     NativeStorageManager.enforceDefaultLimit(
       this.getUIContext().getHostContext() as common.UIAbilityContext,
-      this.client.cacheKey(), this.sessionId).catch((): void => {});
+      this.client.cacheKey(), this.client.fileCacheSession(this.sessionId)).catch((): void => {});
   }
   private pathChanged(): void {
     if (this.mounted) this.reload();
@@ -324,7 +324,7 @@ export struct NativeFilePreview {
           } catch (error) {
             if (error instanceof NativeHttpError && error.status >= 400 && error.status < 500) {
               await NativeWorkspaceCache.removeEntry(
-                context, scope, this.sessionId, this.path, false, false, true);
+                context, scope, this.client.fileCacheSession(this.sessionId), this.path, false, false, true);
               this.releaseImage();
               this.error = '此文件不可用';
               return;
@@ -340,7 +340,7 @@ export struct NativeFilePreview {
         await metadata;
       } else {
         const cachedText: NativeWorkspaceTextCacheEntry | null =
-          await NativeWorkspaceCache.loadText(context, scope, this.sessionId, this.path);
+          await NativeWorkspaceCache.loadText(context, scope, this.client.fileCacheSession(this.sessionId), this.path);
         if (cachedText && this.mounted && generation === this.generation) {
           this.applyPage(cachedText.page, true);
           this.loading = false;
@@ -350,7 +350,7 @@ export struct NativeFilePreview {
           } catch (error) {
             if (error instanceof NativeHttpError && error.status >= 400 && error.status < 500) {
               await NativeWorkspaceCache.removeEntry(
-                context, scope, this.sessionId, this.path, false, true);
+                context, scope, this.client.fileCacheSession(this.sessionId), this.path, false, true);
               this.text = '';
               this.textLoaded = false;
               this.version = '';
@@ -369,7 +369,7 @@ export struct NativeFilePreview {
         try {
           const page = await this.loadText(true, generation);
           await NativeWorkspaceCache.saveText(
-            context, scope, this.sessionId, this.path, page).catch((): void => {});
+            context, scope, this.client.fileCacheSession(this.sessionId), this.path, page).catch((): void => {});
           this.enforceCacheLimit();
         } catch (_) {
           if (generation === this.generation) this.error = '此文件仅支持下载';
@@ -431,7 +431,7 @@ export struct NativeFilePreview {
     const scope = this.client.cacheKey();
     let content: NativeFileContent | null = null;
     const cached: NativeWorkspaceCachedBinary | null =
-      await NativeWorkspaceCache.loadBinary(context, scope, this.sessionId, this.path);
+      await NativeWorkspaceCache.loadBinary(context, scope, this.client.fileCacheSession(this.sessionId), this.path);
     if (cached && this.mounted && generation === this.generation) {
       content = new NativeFileContent();
       content.bytes = cached.bytes;
@@ -448,7 +448,7 @@ export struct NativeFilePreview {
       content = await NativeFileTransfer.readComplete(
         this.client, this.sessionId, this.path, previewPdfLimit,
         stat?.version || '', stat?.bytes === undefined ? -1 : stat.bytes);
-      await NativeWorkspaceCache.saveBinary(context, scope, this.sessionId, this.path,
+      await NativeWorkspaceCache.saveBinary(context, scope, this.client.fileCacheSession(this.sessionId), this.path,
         content.bytes, content.version, content.totalBytes).catch((): void => {});
       this.enforceCacheLimit();
     }
@@ -465,7 +465,7 @@ export struct NativeFilePreview {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     const scope = this.client.cacheKey();
     const cached: NativeWorkspaceTextCacheEntry | null =
-      await NativeWorkspaceCache.loadText(context, scope, this.sessionId, this.path);
+      await NativeWorkspaceCache.loadText(context, scope, this.client.fileCacheSession(this.sessionId), this.path);
     if (cached && cached.page.eof && this.mounted && generation === this.generation) {
       this.applyPage(cached.page, true);
       this.loading = false;
@@ -489,7 +489,7 @@ export struct NativeFilePreview {
       this.applyPage(page, true);
       this.bytesLabel = content.totalBytes >= 0 ? this.formatBytes(content.totalBytes) : '';
       await NativeWorkspaceCache.saveText(
-        context, scope, this.sessionId, this.path, page).catch((): void => {});
+        context, scope, this.client.fileCacheSession(this.sessionId), this.path, page).catch((): void => {});
       this.enforceCacheLimit();
     } catch (_) {
       if (!cached && this.mounted && generation === this.generation) this.error = '无法读取网页';
@@ -503,7 +503,7 @@ export struct NativeFilePreview {
       if (!this.mounted || generation !== this.generation || !content.bytes.byteLength) return false;
       if (!await this.decodeImageContent(content, generation)) return false;
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-      await NativeWorkspaceCache.saveBinary(context, this.client.cacheKey(), this.sessionId,
+      await NativeWorkspaceCache.saveBinary(context, this.client.cacheKey(), this.client.fileCacheSession(this.sessionId),
         this.path, content.bytes, content.version, content.totalBytes).catch((): void => {});
       this.enforceCacheLimit();
       return true;
@@ -559,7 +559,7 @@ export struct NativeFilePreview {
   private async loadCachedImage(generation: number, context: common.UIAbilityContext,
     scope: string): Promise<boolean> {
     const cached: NativeWorkspaceCachedBinary | null =
-      await NativeWorkspaceCache.loadBinary(context, scope, this.sessionId, this.path);
+      await NativeWorkspaceCache.loadBinary(context, scope, this.client.fileCacheSession(this.sessionId), this.path);
     if (!cached || !this.mounted || generation !== this.generation) return false;
     const content = new NativeFileContent();
     content.bytes = cached.bytes;
@@ -621,7 +621,7 @@ export struct NativeFilePreview {
       if (generation === this.generation) {
         this.version = page.version;
         const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-        await NativeWorkspaceCache.saveText(context, this.client.cacheKey(), this.sessionId,
+        await NativeWorkspaceCache.saveText(context, this.client.cacheKey(), this.client.fileCacheSession(this.sessionId),
           this.path, this.persistedTextPage(page)).catch((): void => {});
         this.enforceCacheLimit();
       }
@@ -640,7 +640,7 @@ export struct NativeFilePreview {
       this.loadText(true, generation)
         .then(async (page: NativeFilePage): Promise<void> => {
           const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-          await NativeWorkspaceCache.saveText(context, this.client.cacheKey(), this.sessionId,
+          await NativeWorkspaceCache.saveText(context, this.client.cacheKey(), this.client.fileCacheSession(this.sessionId),
             this.path, page).catch((): void => {});
           this.enforceCacheLimit();
         })

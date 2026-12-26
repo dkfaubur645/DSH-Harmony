@@ -8,7 +8,8 @@ import {
   NativeInlineRun
 } from '../services/NativeInlineMarkdown';
 import { NativeHarnessClient } from '../services/NativeHarnessClient';
-import { nativeBareFileName, nativeFileTarget, nativeLinkKind } from '../services/NativeLinkResolver';
+import { nativeBareFileName, nativeFileTarget, nativeLinkKind, nativeResourceAddress, nativePathAbsolute,
+  nativeWorkspacePath } from '../services/NativeLinkResolver';
 import { NativeFileViewRequest } from '../services/NativeSessionModel';
 import { NativeWorkspaceTarget } from '../services/NativeWorkspaceTarget';
 import { NativeExperience } from '../services/NativeExperience';
@@ -102,9 +103,6 @@ export struct NativeInlineText {
       this.getUIContext().getPromptAction().showToast({ message: '无法打开此链接', duration: 1500 });
     }
   }
-  private fileTarget(href: string): string {
-    return nativeFileTarget(href, this.client.sessionCwd(this.sessionId));
-  }
   private fileRequestId(): string {
     this.fileRequestSequence++;
     const requestId = Date.now().toString(36) + ':' + this.fileRequestSequence;
@@ -112,10 +110,11 @@ export struct NativeInlineText {
     AppStorage.setOrCreate<string>('nativeFileViewPendingRequest', requestId);
     return requestId;
   }
-  private openFileView(kind: string, path: string, requestId: string): void {
+  private openFileView(kind: string, path: string, requestId: string, sessionId: string, hostId: string): void {
     const request = new NativeFileViewRequest();
     request.kind = kind;
-    request.sessionId = this.sessionId;
+    request.sessionId = sessionId;
+    request.hostId = hostId;
     request.path = path;
     request.requestId = requestId;
     request.previewOnly = kind === 'file';
@@ -148,18 +147,31 @@ export struct NativeInlineText {
       this.getUIContext().getPromptAction().showToast({ message: '请先在会话中打开此链接', duration: 1500 });
       return;
     }
-    const path = this.fileTarget(href);
-    if (!path) return;
     const requestId = this.fileRequestId();
     try {
-      const target: NativeWorkspaceTarget = await this.client.resolveWorkspaceTarget(
-        this.sessionId, path, nativeBareFileName(href));
+      const resource = nativeResourceAddress(href.trim());
+      // Absolute paths still require a confirmed target within the current Session's file scope.
+      if (href.trim().startsWith('dsh-resource://') && !resource) {
+        this.unavailableFile(requestId);
+        return;
+      }
+      const sessionId = resource?.sessionId || this.sessionId;
+      const hostId = resource ? resource.hostId : this.client.fileHost(sessionId);
+      const client = this.client.forFileHost(sessionId, hostId);
+      const root = this.client.sessionFileRoot(sessionId, hostId);
+      const path = resource ? nativeWorkspacePath(root, resource.path) : nativeFileTarget(href, root);
+      if (!path || (resource && !nativePathAbsolute(path))) {
+        this.unavailableFile(requestId);
+        return;
+      }
+      const target: NativeWorkspaceTarget = await client.resolveWorkspaceTarget(
+        sessionId, path, resource ? '' : nativeBareFileName(href));
       if (!this.fileRequestActive(requestId)) return;
       if (!target.kind || !target.path) {
         this.unavailableFile(requestId);
         return;
       }
-      this.openFileView(target.kind, target.path, requestId);
+      this.openFileView(target.kind, target.path, requestId, sessionId, hostId);
     } catch (_) {
       this.unavailableFile(requestId);
     }

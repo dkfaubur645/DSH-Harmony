@@ -10,6 +10,7 @@ import { NativeFilePreview } from './NativeFilePreview';
 import { NativeExperience } from '../services/NativeExperience';
 import { NativeMotion } from '../services/NativeMotion';
 import { NativeFileTransfer } from '../services/NativeFileTransfer';
+import { nativeWorkspacePath } from '../services/NativeLinkResolver';
 import {
   NativeWorkspaceCache,
   NativeWorkspaceDirectoryCacheEntry,
@@ -73,7 +74,14 @@ export struct NativeFileBrowser {
     NativeMotion.animate(this.getUIContext(), 'navigation', action);
   }
   private workspacePath(value: string): string {
-    return this.client.workspaceRelativePath(this.sessionId, value, this.workspaceRoot);
+    return nativeWorkspacePath(this.workspaceRoot || this.client.sessionCwd(this.sessionId), value);
+  }
+  private relativeNavigation(): string {
+    const root = this.workspacePath('').replace(/\/+$/, '');
+    if (!root || this.navigationPath === root || this.navigationPath.startsWith(root + '/')) {
+      return this.client.workspaceRelativePath(this.sessionId, this.navigationPath, this.workspaceRoot);
+    }
+    return this.displayPath;
   }
   private async load(next: string = this.navigationPath): Promise<boolean> {
     const requested = this.workspacePath(next);
@@ -95,11 +103,11 @@ export struct NativeFileBrowser {
     let cached: NativeWorkspaceDirectoryCacheEntry | null = null;
     try {
       cached = await NativeWorkspaceCache.loadDirectory(
-        context, scope, this.sessionId, requested);
+        context, scope, this.client.fileCacheSession(this.sessionId), requested);
       if (!this.mounted || generation !== this.requestGeneration) return false;
       if (cached) {
         this.navigationPath = requested;
-        this.displayPath = cached.listing.path || requested;
+        this.displayPath = cached.listing.path;
         this.entries = cached.listing.entries;
         this.truncated = cached.listing.truncated;
         this.hasLoaded = true;
@@ -121,10 +129,10 @@ export struct NativeFileBrowser {
       this.client.rememberBrowsePath(this.sessionId, requested);
       if (!cached || cached.fingerprint !== fingerprint) {
         NativeWorkspaceCache.saveDirectory(
-          context, scope, this.sessionId, requested, value)
+          context, scope, this.client.fileCacheSession(this.sessionId), requested, value)
           .then((): void => {
             NativeStorageManager.enforceDefaultLimit(
-              context, scope, this.sessionId).catch((): void => {});
+              context, scope, this.client.fileCacheSession(this.sessionId)).catch((): void => {});
           }).catch((): void => {});
       }
       return true;
@@ -138,7 +146,7 @@ export struct NativeFileBrowser {
       }
       if (cached) {
         await NativeWorkspaceCache.removeEntry(
-          context, scope, this.sessionId, requested, true, false);
+          context, scope, this.client.fileCacheSession(this.sessionId), requested, true, false);
       }
       if (preserveContent) {
         this.navigationPath = previousPath;
@@ -215,6 +223,7 @@ export struct NativeFileBrowser {
     try {
       const request = JSON.parse(raw) as NativeFileViewRequest;
       if (request.sessionId !== this.sessionId ||
+        (request.hostId !== undefined && request.hostId !== this.client.fileHost(this.sessionId)) ||
         (request.kind !== 'file' && request.kind !== 'browser') ||
         (request.kind === 'file' && !request.path)) return;
       this.rootExitArmedAt = 0;
@@ -232,11 +241,6 @@ export struct NativeFileBrowser {
     if (!this.navigationPath) return entry.name;
     return this.navigationPath.replace(/\/+$/, '') + '/' + entry.name;
   }
-  private filePath(entry: NativeDirectoryEntry): string {
-    const parent = this.displayPath.replace(/\/+$/, '');
-    if (!parent) return this.child(entry);
-    return parent + '/' + entry.name;
-  }
   private open(entry: NativeDirectoryEntry): void {
     if (entry.type === 'directory') {
       this.navigate(this.child(entry));
@@ -244,7 +248,7 @@ export struct NativeFileBrowser {
       this.client.rememberBrowsePath(this.sessionId, this.navigationPath);
       this.rootExitArmedAt = 0;
       this.history.push(this.currentEntry().kind, this.currentEntry().path);
-      this.animate(() => { this.previewPath = this.filePath(entry); });
+      this.animate(() => { this.previewPath = this.child(entry); });
     }
   }
   private systemBack(): void {
@@ -252,7 +256,7 @@ export struct NativeFileBrowser {
   }
   private async download(entry: NativeDirectoryEntry): Promise<void> {
     if (this.downloadingFile || entry.type !== 'file') return;
-    const path = this.filePath(entry);
+    const path = this.child(entry);
     this.downloadingFile = path;
     try {
       const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -269,12 +273,14 @@ export struct NativeFileBrowser {
     }
   }
   private crumbs(): NativePathPart[] {
-    const clean = this.navigationPath;
+    const clean = this.relativeNavigation();
     if (!clean) return [];
     const segments = clean.split('/').filter((value: string): boolean => !!value);
     return segments.map((value: string, index: number): NativePathPart => {
       const row = new NativePathPart(); row.label = value;
-      row.path = segments.slice(0, index + 1).join('/');
+      const base = this.navigationPath.endsWith(clean) ?
+        this.navigationPath.slice(0, this.navigationPath.length - clean.length) : '';
+      row.path = base + segments.slice(0, index + 1).join('/');
       return row;
     });
   }
@@ -317,22 +323,22 @@ export struct NativeFileBrowser {
       })
       Column({ space: 1 }) {
         Row({ space: 5 }) {
-          Text(this.navigationPath || '工作区').fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).maxLines(1)
+          Text(this.relativeNavigation() || '工作区').fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .fontColor(NativeDesign.textPrimary(this.dark))
           if (this.navigating) {
             LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(NativeDesign.accent(this.dark))
           }
         }.width('100%')
-        Text(this.navigationPath ? '文件夹' : '工作区根目录').fontSize(NativeDesign.fontMicro)
+        Text(this.relativeNavigation() ? '文件夹' : '工作区根目录').fontSize(NativeDesign.fontMicro)
           .fontColor(NativeDesign.textTertiary(this.dark))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       NativeIconButton({
         glyph: 'browse-outline',
         label: '在工作区根目录中查找文件',
         glyphSize: NativeDesign.glyphControl,
-        controlEnabled: !!this.navigationPath,
-        onPressed: (): void => { if (this.navigationPath) this.navigate(''); }
+        controlEnabled: !!this.relativeNavigation(),
+        onPressed: (): void => { if (this.relativeNavigation()) this.navigate(''); }
       })
       NativeIconButton({
         glyph: 'close-outline',
@@ -348,13 +354,13 @@ export struct NativeFileBrowser {
   private breadcrumb() {
     Scroll() {
       Row({ space: 2 }) {
-        Button(this.navigationPath ? '工作区' : '根目录', { type: ButtonType.Normal })
+        Button(this.relativeNavigation() ? '工作区' : '根目录', { type: ButtonType.Normal })
           .height(NativeDesign.compactChip).fontSize(NativeDesign.fontMicro)
           .borderRadius(NativeDesign.radiusChip).padding({ left: 6, right: 6 })
           .backgroundColor(Color.Transparent)
           .fontColor(NativeDesign.textTertiary(this.dark))
           .responseRegion({ x: 0, y: -9, width: '100%', height: NativeDesign.hitTarget })
-          .enabled(!!this.navigationPath).onClick(() => { this.navigate(''); })
+          .enabled(!!this.relativeNavigation()).onClick(() => { this.navigate(''); })
         ForEach(this.crumbs(), (part: NativePathPart, index: number) => {
           Text('/').fontSize(NativeDesign.fontMicro).fontColor(NativeDesign.textTertiary(this.dark))
           Button(part.label, { type: ButtonType.Normal })
@@ -404,7 +410,7 @@ export struct NativeFileBrowser {
           color: NativeDesign.textTertiary(this.dark) }).rotate({ angle: 180 })
       } else if (entry.type === 'file') {
         Button({ type: ButtonType.Normal }) {
-          if (this.downloadingFile === this.filePath(entry)) {
+          if (this.downloadingFile === this.child(entry)) {
             LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(NativeDesign.accent(this.dark))
           } else {
             DSHIcon({ glyph: 'download-outline', glyphSize: NativeDesign.glyphControl,
