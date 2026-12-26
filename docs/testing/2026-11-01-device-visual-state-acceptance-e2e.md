@@ -170,7 +170,30 @@ selection-capsule, Dock ordering, pagination, file-card or modal-row defects.
 | VSA-34 | Immersive material docks | The bottom composer dock and floating task dock carry the API-26 immersive system material (with light-effect feedback) when the reduce-transparency switch is OFF; the switch defaults ON and keeps the pre-immersive opaque shell; the maintained `NATIVE_MATERIAL_SURFACES` list is the single control point | Passed on API 26 Mock HAP `F145A78B…`; API 23 fallback and the interaction-driven light feedback remain Pending |
 | VSA-38 | Transmission fluency remediation | During `stream-long` the text reveal keeps one 32ms publication pump (no double-paint beat), `STREAM-LONG-DONE` still lands without relaunch; an official turn-change summary refreshes its footer card without a structural reload; a mid-list content change renders without waiting for a reload; history drain keeps the scroll anchor and persists once per quiet window; gateway wait renewal does not cut a timed question and a stalled delivery closes for snapshot rebuild instead of freezing | Pending; model/source tests and `qa.mjs pr` run `20261106T161121Z-35121de7` passed, but the `stream-long`, `turn-change` and `stream-recovery` drivers have not been rerun on a post-remediation HAP; live-Host S1 (pong deadline) and S2 (>32KiB continuation frames) stay unverified. See `2026-11-06-transmission-fluency-remediation-e2e` items below |
 
+## DSH 0.4.0-rc.1 migration (2026-12-27)
+
+Desktop checks passed for QA run `20261226T230154Z-64bfd6a9` (367 passed, external CI digest skipped), Mock registration (114 states, 54 features) and default, store and mock debug builds. The isolated official CLI accepted the 0.5.0 plugin without an exemption. Synthetic login, catalog queries, empty session, local file reads, page, WebSocket snapshot/state and logout passed against DSH 0.4.0-rc.1. See local `.artifacts/host04/smoke-report.json`. This did not exercise a real provider, account or handset. Pending send identity is scoped to the current app process.
+
+Run each row on the current build in light and dark, with reduced motion and normal motion. Check API 23 opaque fallback and API 26 materials, large text, landscape, keyboard and System Back wherever relevant. Use synthetic fixture data. Host and push checks require separate live evidence. Registration, model tests and older screenshots do not satisfy these rows.
+
+| ID | Surface and actions | Expected | Status |
+|---|---|---|---|
+| DSH04-01 | Install plugin, launch with cached data, sign in, invalidate identity during list/workspace fetch and relaunch | One login surface, no stale timer, revoked connection closes, no stale list or credentials | Pending |
+| DSH04-02 | Open long history, scroll across pages, reconnect across a gap, retry a failed attempt, switch before restore, inspect storage | Ordered gap-free records, no phantom stream or lost cache, UTF-8 quota, correct running time | Pending |
+| DSH04-03 | question-approval-timeout and question-approval-held, touch, reject/approve, remember, wait expiry, background, answer elsewhere | Exact selection, countdown held only on confirmation, no stale cards or duplicate delegation | Pending |
+| DSH04-04 | queue-resume, queue-steering and queue-retry, stop, resume, retry after lost acknowledgement, submit card, reconnect, compare ordinary and child retries after a lost receipt | Block unconfirmed child replay, resume in order, steering shown once, no duplicate Host prompt, normal composer restored | Pending |
+| DSH04-05 | plugins-update-refused, plugins-update-restored and plugins-update-restore-failed, retry update and return | Failure, rollback and recovery details match Host, no misleading success | Pending |
+| DSH04-06 | Open model-menu with keyboard and a failed provider, choose non-default model and effort, switch and reopen | Working providers remain selectable, title and check match session projection | Pending |
+| DSH04-07 | Browser and preview, enter nested directories and Back, text, binary, download, remote link and unavailable host | Host, root, session and absolute path stay aligned, no cross-host cache reuse for identical names, unauthorized downloads rejected | Pending |
+| DSH04-08 | Sidebar, search, startup and notification routing, plan-subagent-long-count, open 101st entry (lineage-child-101, lineage-child-101-open, requested-side-root, side-absent) | Side sessions excluded from roots, named child opens and Back returns to parent | Pending |
+| DSH04-09 | Plan Dock, failed update, next turn, nested tool image, no-op write, history replay | Only committed tasks persist until next turn, image opens, no false added lines | Pending |
+| DSH04-10 | automation-editor, edit title of absolute task and project task, change project or directory, preserve long read-only prompts and check first-edit conflicts | UTC instant including seconds and target survive, project and directory mutually exclusive | Pending |
+| DSH04-11 | Background monitor, widget, seven sessions, answer question, disable a notification type during delivery, tap notification from Settings | Active item retained, resolved jobs suppressed, target conversation visible | Pending |
+
 ## Remaining device checks
+
+- DSH04-01 through DSH04-11 all require fresh device evidence. No phone was visible via hdc during the migration. Repeat with the current Mock HAP and a separate live DSH 0.4.0-rc.1 Host for authenticated and cross-device behavior.
+
 
 - Stream/subagent reconstruction: STR-R1-R5 passed on Mock HAP SHA-256
   `48B135A79F64D0E761D071CEADCEEBB836659FD2C8D5C11CEF70A12C0E5B1E2C`

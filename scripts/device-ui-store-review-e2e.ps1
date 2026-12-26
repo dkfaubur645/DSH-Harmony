@@ -253,6 +253,7 @@ try {
   Start-Sleep -Milliseconds 700
   Tap-Id 'plugin-update'
   Start-Sleep -Milliseconds 800
+  Assert-Text '已更新'
   Capture-Screen 'plugin-updated'
   Tap-Id 'plugin-remove'
   Start-Sleep -Milliseconds 350
@@ -276,6 +277,27 @@ try {
   Start-Sleep -Milliseconds 800
   Assert-Text '每日检查构建状态'
   Capture-Screen 'automation'
+  Tap-Id 'automation-task-automation-feedback'
+  Tap-Text '编辑'
+  Assert-Text '2026-11-04'
+  Assert-Text '00:30:47'
+  Assert-Text 'project-feedback'
+  Capture-Screen 'automation-project-time'
+  $titleNode = Query-Node -Layout (Dump-Layout 'automation-retitle') -Id 'automation-title'
+  Tap-Node $titleNode
+  & $hdc -t $Device shell "uitest uiInput inputText $($titleNode.x) $($titleNode.y) _retitled" | Out-Null
+  & $hdc -t $Device shell 'uitest uiInput keyEvent Back' | Out-Null
+  Tap-Text '保存'
+  Start-Sleep -Milliseconds 850
+  Tap-Text '编辑'
+  Assert-Text '2026-11-04'
+  Assert-Text '00:30:47'
+  Assert-Text 'project-feedback'
+  Capture-Screen 'automation-project-retained'
+  foreach ($step in 1..2) {
+    & $hdc -t $Device shell 'uitest uiInput keyEvent Back' | Out-Null
+    Start-Sleep -Milliseconds 450
+  }
   Tap-Id 'automation-task-automation-docs'
   Start-Sleep -Milliseconds 500
   Tap-Id 'automation-run'
@@ -300,9 +322,14 @@ try {
   Tap-Node $promptNode
   & $hdc -t $Device shell "uitest uiInput inputText $($promptNode.x) $($promptNode.y) Check_release_status" | Out-Null
   & $hdc -t $Device shell 'uitest uiInput keyEvent Back' | Out-Null
+  $projectNode = Query-Node -Layout (Dump-Layout 'automation-project') -Id 'automation-workspace-id'
+  Tap-Node $projectNode
+  & $hdc -t $Device shell "uitest uiInput inputText $($projectNode.x) $($projectNode.y) project_reviews" | Out-Null
+  & $hdc -t $Device shell 'uitest uiInput keyEvent Back' | Out-Null
   Tap-Id 'automation-save'
   Start-Sleep -Milliseconds 900
   Assert-Text 'Review_automation'
+  Assert-Text '新会话 · 创建一次后复用 · project_reviews'
   Capture-Screen 'automation-created'
   Try-Tap-Text '编辑' | Out-Null
   Start-Sleep -Milliseconds 400
@@ -434,6 +461,8 @@ try {
       (Join-Path $captureDir 'plugin-updated.jpeg'),
       (Join-Path $captureDir 'plugin-installed.jpeg'),
       (Join-Path $captureDir 'automation.jpeg'),
+      (Join-Path $captureDir 'automation-project-time.jpeg'),
+      (Join-Path $captureDir 'automation-project-retained.jpeg'),
       (Join-Path $captureDir 'automation-run.jpeg'),
       (Join-Path $captureDir 'automation-paused.jpeg'),
       (Join-Path $captureDir 'automation-created.jpeg'),
@@ -454,6 +483,7 @@ try {
       'file browser directory and preview mutation',
       'plugin open, toggle, install, update and remove',
       'automation run, pause, create, edit and delete',
+      'automation project and cross-day time preservation',
       'local persistence and in-session DSH settings mutation',
       'settings revision conflict (executable contract)',
       'structured balance error and draft retention',

@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { automationCreateRequest, automationEditRequest, normalizeAutomationTask } from '../src/native-admin-protocol.mjs';
 import {
   normalizedHistory,
   normalizeFollow,
@@ -24,6 +25,69 @@ function load(name, kits, globals = {}) {
   }, ...globals });
   return module.exports;
 }
+test('DSH 0.4 automation edits preserve workspace, UTC instant and exact interval until explicitly changed', async () => {
+  const models = load('NativeAdminModels', {});
+  const { NativeAdminClient } = load('NativeAdminClient', { './NativeAdminModels': models });
+  let request;
+  const client = new NativeAdminClient({ operation: async body => {
+    request = JSON.parse(body).request;
+    return '{}';
+  } });
+  for (const kind of ['new', 'new_once']) {
+    const source = {
+      id: 'scheduled', title: 'Review', prompt: 'Inspect', kind: 'at', status: 'active',
+      scheduledAt: '2027-01-01T16:30:47.125Z',
+      target: { kind, create: { workspaceId: 'project-feedback' } }
+    };
+    const task = normalizeAutomationTask(source);
+    const draft = models.nativeAutomationDraftFromTask(task);
+    assert.equal(draft.atDate, '2027-01-02');
+    assert.equal(draft.atTime, '00:30:47');
+    assert.equal(draft.timeZone, 'Asia/Shanghai');
+    assert.equal(draft.workspaceId, 'project-feedback');
+    draft.title = 'Edited';
+    await client.updateAutomation(task, draft);
+    assert.deepEqual(automationEditRequest(request).patch, { title: 'Edited' });
+    assert.equal(automationEditRequest(request).expectedUpdatedAt, null);
+    draft.agentPreset = 'reviewer';
+    draft.atTime = '01:00:17';
+    await client.updateAutomation(task, draft);
+    const { target, timing } = automationEditRequest(request).patch;
+    assert.deepEqual(target, { kind, create: { workspaceId: 'project-feedback', agentPreset: 'reviewer' } });
+    assert.deepEqual(timing.at, { date: '2027-01-02', time: '01:00:17', time_zone: 'Asia/Shanghai' });
+    await client.createAutomation(draft);
+    assert.deepEqual(automationCreateRequest(request).target, target);
+    draft.cwd = '/another';
+    assert.equal(models.nativeAutomationDraftValid(draft), false);
+    request.target.create.cwd = draft.cwd;
+    assert.equal(automationCreateRequest(request), null);
+    const zoned = normalizeAutomationTask({ ...source, timeZone: 'America/New_York' });
+    assert.equal(zoned.atTime, '11:30:47');
+    assert.equal(zoned.atDate, '2027-01-01');
+    const interval = normalizeAutomationTask({ ...source, kind: 'every', everySeconds: 90 });
+    const intervalDraft = models.nativeAutomationDraftFromTask(interval);
+    intervalDraft.title = 'Renamed';
+    await client.updateAutomation(interval, intervalDraft);
+    assert.equal(Object.hasOwn(request.patch, 'timing'), false);
+    const longTask = normalizeAutomationTask({ ...source, prompt: 'x'.repeat(16000) + 'preserve suffix' });
+    assert.equal(longTask.promptTruncated, true);
+    assert.equal(longTask.prompt.length, 16000);
+    const titleOnly = models.nativeAutomationDraftFromTask(longTask);
+    titleOnly.title = 'Edited';
+    longTask.updatedAt = '2027-01-01T16:30:47.125Z';
+    await client.updateAutomation(longTask, titleOnly);
+    assert.deepEqual(automationEditRequest(request), {
+      id: source.id, action: 'update', expectedUpdatedAt: null, patch: { title: 'Edited' }
+    });
+    titleOnly.prompt = 'replacement';
+    await assert.rejects(client.updateAutomation(longTask, titleOnly), /指令过长/);
+    const actualEdit = models.nativeAutomationDraftFromTask(task);
+    actualEdit.prompt = 'Inspect again';
+    await client.updateAutomation(task, actualEdit);
+    assert.deepEqual(automationEditRequest(request).patch, { prompt: 'Inspect again' });
+  }
+});
+
 function storage() {
   const disk = new Map();
   const preferences = {
@@ -303,7 +367,7 @@ test('UI fixture launch parameters are bounded and expose explicit running state
   const workspace = readFileSync(new URL(
     '../../harmony/entry/src/main/ets/components/NativeWorkspace.ets', import.meta.url), 'utf8');
   assert.match(workspace,
-    /const requestId = util\.generateRandomUUID\(\)[\s\S]{0,600}this\.pendingQueue = this\.pendingQueue\.concat\([\s\S]{0,180}this\.queuedEcho\(requestId, text, attachmentSnapshot\)/,
+    /const requestId = this\.client\.promptRequestId\([\s\S]{0,600}this\.queuedEcho\(requestId, text, attachmentSnapshot\)[\s\S]{0,180}this\.pendingQueue = this\.pendingQueue\.filter/,
     'queue latency must not delay the visible pending echo');
   assert.match(workspace,
     /client\.prompt\(\s*id, text, mode, attachmentSnapshot, requestId,/,
@@ -621,6 +685,42 @@ test('native session reducer restores streams, deduplicates replay and replaces 
   model.apply({type:'end',attemptId:'attempt',revision:2,index:3,outcomeKind:'abandoned'});assert.equal(model.streamText,'');
   model.prepend({messages:[{seq:0,id:'event-0',text:'older'},{seq:2,id:'event-2',text:'new'}],hasMore:false});
   assert.equal(model.messages.length,2);
+});
+
+test('steering reconciles by rpcId across inbox moves, snapshots, committed messages and stale projections', () => {
+  const {NativeSessionModel} = load('NativeSessionModel', {});
+  const model = new NativeSessionModel();
+  const request = { id: 'one', source: {kind: 'user', rpcId: 'first'}, content: [{type:'text', text:'test'}] };
+  const queue = queueFromInbox({'next-turn': [request], 'next-step': [request, {...request, source:{kind:'runtime'}}]});
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0].placement, 'steering');
+  model.apply({type:'snapshot', cursor:0, messages:[], queueKnown:true, queue:normalizeQueuedState(queue)});
+  assert.equal(model.queue.length, 1);
+  const event = {type:'user/message', seq:1, time:1, data:request};
+  const history = normalizedHistory([{type:'event', event}]);
+  assert.equal(history.messages[0].rpcId, 'first');
+  model.apply({type:'event', seq:1, message:history.messages[0]});
+  assert.equal(model.queue.length, 0);
+  model.apply({type:'state', queueKnown:true, queue});
+  assert.equal(model.queue.length, 0);
+  model.apply({type:'snapshot', cursor:1, ...history, queueKnown:true, queue});
+  assert.equal(model.queue.length, 0);
+});
+
+test('queue recovery fixture stops, reconnects and resumes FIFO without adding prompts', () => {
+  const {NativeShowcaseInteraction} = load('NativeShowcaseInteraction', {});
+  const {nativeRecoveryQueue, nativeQueueMutation} = load('NativeQueueRecoveryFixture', {});
+  const agent = new NativeShowcaseInteraction([], true, 0, nativeRecoveryQueue('queue-resume'));
+  agent.cancel();
+  const restored = agent.snapshot();
+  assert.equal(restored.running, false);
+  const result = nativeQueueMutation(agent, {operation:'resumeQueue'});
+  assert.equal(result.running, true);
+  assert.deepEqual(Array.from(result.queue, row => row.rpcId), ['first','second']);
+  assert.equal(agent.messages.length, 0);
+  const steered = nativeQueueMutation(agent, {operation:'updateQueue', kind:'steer', itemId:result.queue[1].id});
+  assert.equal(steered.queue[1].placement, 'steering');
+  assert.equal(result.queue[1].placement, 'queued');
 });
 
 test('queue wire preserves ordered user content, rejects malformed rows and restores from cache', () => {
@@ -1127,6 +1227,23 @@ test('structured interaction copy formats complete JSON without changing ordinar
   assert.equal(nativeStructuredText('{not valid json'), '{not valid json');
 });
 
+test('blocking question fixture maps allow and deny by intent, independent of option order', () => {
+  const {nativeQuestionFixture} = load('NativeQuestionFixture', {});
+  const {nativeQuestionDecision} = load('NativeQuestionDecision', {});
+  const pending = nativeQuestionFixture('question-approval-timeout', 'session');
+  assert.equal(pending.remainingMs, 60000);
+  assert.equal(nativeQuestionFixture('question-approval-held', 'session').remainingMs, -1);
+  const question = pending.request.questions[0];
+  assert.equal(nativeQuestionDecision(question, false, false), 'Deny once');
+  assert.equal(nativeQuestionDecision(question, true, false), 'Allow once');
+  assert.equal(nativeQuestionDecision(question, false, true), 'Always deny');
+  assert.equal(nativeQuestionDecision(question, true, true), 'Always allow');
+  question.intent.remember = undefined;
+  assert.equal(nativeQuestionDecision(question, true, true), '');
+  question.options = [];
+  assert.equal(nativeQuestionDecision(question, true, false), '');
+});
+
 test('queue dock and compact interactions are wired into the native shell', () => {
   const interaction = readFileSync(new URL(
     '../../harmony/entry/src/main/ets/components/NativeInteraction.ets', import.meta.url), 'utf8');
@@ -1387,6 +1504,23 @@ test('Workspace projection isolates pins, sorts by interaction and keeps drag co
   assert.deepEqual(Array.from(nativeWorkspaceDragOrder(complete,'a','c',true)),['b','c','a']);
   assert.equal(nativeWorkspaceDragOrder(complete,'missing','c',false),null);
   assert.deepEqual(Array.from(complete),['a','b','c']);
+});
+
+test('DSH 0.4 root session policy hides side and subagent rows even when selected, pinned or searched', () => {
+  const { nativeRootSession, nativeWorkspaceRows, nativeWorkspaceSessions } = load('NativeSessionModel', {});
+  const sessions = ['side', 'subagent', 'rewind', ''].map((origin, index) => ({
+    id: origin || 'root', origin, blank: false, title: 'Check ' + index, updatedAt: 10 - index
+  }));
+  const snapshot = { items: [{ workspaceId: 'w', title: 'Project', sessionIds: sessions.map(row => row.id) }],
+    archivedSessionIds: [], pinnedSessionIds: ['subagent'] };
+  assert.equal(sessions.find(nativeRootSession).id, 'rewind');
+  assert.equal(sessions.some(row => row.id === 'side' && nativeRootSession(row)), false);
+  for (const query of ['', 'check']) {
+    const visible = nativeWorkspaceRows(sessions, snapshot, '', query, new Map(), 'side', []);
+    assert.equal(visible.filter(row => !row.group).map(row => row.session.id).join(','), 'rewind,root');
+    const scoped = nativeWorkspaceSessions(sessions, snapshot, 'w', query, new Map(), 'side');
+    assert.equal(scoped.map(row => row.id).join(','), 'rewind,root');
+  }
 });
 
 test('sidebar projects every workspace while new sessions still choose a workspace', () => {
@@ -1889,7 +2023,7 @@ test('turn change card and bottom live control keep compact ownership and motion
   assert.match(workspace, /NativeTurnChangesCard\(\{[\s\S]{0,500}onOpenFile:[\s\S]{0,180}this\.openTurnChangeFile/);
   assert.match(workspace, /NativeTurnChangesCard\(\{[\s\S]{0,180}workspaceRoot: this\.workspaceRootFor\(this\.selected\)/);
   assert.match(workspace, /request\.previewOnly = true/);
-  assert.match(workspace, /previewOnly: this\.fileView\.previewOnly/);
+  assert.match(workspace, /previewOnly: view\.previewOnly/);
   assert.match(workspace, /NativeTurnChangePill\(\{[\s\S]{0,180}liveTurnChanges/);
   assert.match(workspace,
     /private paint\(\): void \{[\s\S]{0,260}this\.running = this\.model\.running;[\s\S]{0,180}this\.renderTranscript\(\)/);
@@ -1957,6 +2091,62 @@ test('non-edit tools never enter diff projection and malformed diff data is iner
   assert.match(view, /\['edit', 'write'\]\.includes\(category\) \? nativeDiff\(this\.message\)/);
 });
 
+test('DSH04 Dock honors committed writes, failed replacements, reconnect and turn reset', () => {
+  const { NativeSessionModel } = load('NativeSessionModel', {});
+  const { nativeLatestPlan } = load('NativePlan', {});
+  const model = new NativeSessionModel();
+  const todos = [{ content: 'stable', status: 'pending' }];
+  const event = (seq, type, data) => ({ type: 'event', event: { seq, type, data } });
+  const rejected = [{ content: 'duplicate', status: 'completed' }];
+  model.apply({ type: 'snapshot', cursor: 5, ...normalizedHistory([
+    event(1, 'turn/start', { turn: 1 }),
+    event(2, 'todo/write', { todos }),
+    event(3, 'tool/call', { callId: 'duplicate', name: 'todo_write',
+      arguments: JSON.stringify({ todos: rejected.concat(rejected) }) }),
+    event(4, 'tool/result', { message: { source: { callId: 'duplicate' }, isError: true, content: [] } }),
+    event(5, 'turn/end', { turn: 1, reason: { kind: 'success' } })
+  ]) });
+  assert.equal(nativeLatestPlan(model.messages).items[0].content, 'stable');
+  assert.equal(nativeLatestPlan(model.messages, 'null', 1).items[0].content, 'stable');
+  assert.equal(nativeLatestPlan([], JSON.stringify(todos), 5).items[0].content, 'stable');
+  assert.equal(nativeLatestPlan(model.messages, 'null', 6).parsed, false);
+  const [start] = normalizedHistory([event(6, 'turn/start', {turn: 2})]).messages;
+  model.apply({ type: 'event', seq: 6, message: start });
+  assert.equal(nativeLatestPlan(model.messages, JSON.stringify(todos), 5).parsed, false);
+  assert.equal(nativeLatestPlan(model.messages, JSON.stringify(todos), 7).items.length, 1);
+});
+
+test('DSH04 write distinguishes unchanged overwrite from creation and applied hunks', () => {
+  const { nativeDiff } = load('NativeDiff', {});
+  const write = (operation, diffs) => nativeDiff({ toolName: 'write', phase: 'result',
+    status: 'success', args: JSON.stringify({ file_path: 'a', content: 'first\nsecond' }),
+    metaRaw: JSON.stringify({ operation, diffs }) });
+  assert.equal(write('update', []).matched, false);
+  assert.equal(write('create', []).added, 2);
+  const changed = write('update', [{path:'a', oldText:'first\nold', newText:'first\nsecond'}]);
+  assert.deepEqual([changed.added, changed.removed], [1, 1]);
+});
+
+test('DSH04 nested image-only and mixed PTC results survive history replay', () => {
+  const { nativeTranscript } = load('NativeTranscript', {});
+  const image = { type: 'image', attachment: { attachmentId: 'preview', mediaType: 'image/png',
+    bytes: 69, width: 80, height: 60 } };
+  const child = { rootCallId:'p', parentCallId:'p', subCallId:'c', name:'read_image', arguments:{} };
+  for (const content of [[image], [{ type:'text', text:'preview' }, image]]) {
+    const records = [
+      { type:'tool/call', data:{ callId:'p', name:'run_code', arguments:'{}' } },
+      { type:'tool/ptc-dispatch-start', data:child },
+      { type:'tool/ptc-dispatch', data:{ ...child, content, isError:false } }
+    ].map((event, index) => ({ type:'event', event:{ ...event, seq:index+1 } }));
+    const history = normalizedHistory(records);
+    const flatten = rows => rows.flatMap(row => [row, ...flatten(row.children || [])]);
+    const nested = flatten(nativeTranscript(history.messages, true)).find(row => row.callId === 'c');
+    assert.equal(nested.images[0].attachmentId, 'preview');
+    assert.deepEqual(JSON.parse(nested.contentRaw), content);
+    assert.equal(nested.output, content.length === 1 ? '' : 'preview');
+  }
+});
+
 test('todo_write projects structured status rows and the newest replacement plan', () => {
   const types=load('NativeSessionModel',{});
   const {NativePlanDocument,nativePlanDocument,nativeLatestPlan,nativePlanProgress,nativePlanDiff}=load(
@@ -1990,10 +2180,8 @@ test('todo_write projects structured status rows and the newest replacement plan
   const malformed=Object.assign(new types.NativeMessage(),{
     role:'tool',toolName:'todo_write',args:'{"todos":['
   });
-  assert.equal(nativeLatestPlan([tool,malformed]).items.length,4,
-    'partial JSON cannot replace the last complete plan');
-  assert.equal(nativeLatestPlan([tool,empty]).items.length,0,
-    'an explicit empty replacement clears the current plan');
+  assert.equal(nativeLatestPlan([tool,malformed,empty]).parsed,false,
+    'uncommitted argument previews never replace the standing plan');
 
   const planFrom=todos=>nativePlanDocument(Object.assign(new types.NativeMessage(),{
     role:'tool',toolName:'todo_write',args:JSON.stringify({todos})
@@ -2096,6 +2284,67 @@ test('todo_write projects structured status rows and the newest replacement plan
     import.meta.url),'utf8');
   assert.match(showcase,/release-plan-refresh/);
   assert.match(showcase,/'todo_write'/);
+});
+
+test('model row reselection preserves high and effort rows respect provider defaults', () => {
+  const { nativeModelChoice, nativeModelEfforts } = load('NativeModelDirectory', {});
+  const current = {provider:'deepseek-official', model:'flash', reasoningEffort:'high'};
+  const model = {id:'flash', reasoning:{ defaultEffort:'max', efforts:[{id:'off'},{id:'high'},{id:'max'}] }};
+  assert.equal(nativeModelChoice(current, current.provider, model), null);
+  assert.equal(nativeModelChoice(current, current.provider, model, 'high'), null);
+  assert.equal(nativeModelChoice(current, current.provider, model, 'max').reasoningEffort, 'max');
+  assert.equal(nativeModelChoice({...current,reasoningEffort:''}, current.provider, model, 'max'), null);
+  assert.equal(nativeModelChoice(current, 'other', model).reasoningEffort, '');
+  assert.equal(nativeModelChoice(current, current.provider, {id:'flash'}, '').reasoningEffort, '');
+  assert.equal(nativeModelEfforts('deepseek-official', model).length, 2);
+  assert.equal(nativeModelEfforts('deepseek-account', model).length, 2);
+  assert.equal(nativeModelEfforts('other', model).length, 3);
+  model.reasoning.defaultEffort = 'off';
+  assert.equal(nativeModelEfforts('deepseek-official', model).length, 3);
+});
+
+test('model directory isolates provider failures, session projections and selection replies', async () => {
+  const { NativeModelDirectory } = load('NativeModelDirectory', {});
+  const routes = new Map();
+  const directory = new NativeModelDirectory(async body => {
+    const { operation, sessionId, ...route } = JSON.parse(body);
+    if (operation === 'modelCatalog') return JSON.stringify({
+      default: { provider: 'local', model: 'base' },
+      groups: [{id:'local',name:'Local',models:[{id:'base',name:'Base'},
+        {id:'other',name:'Other',reasoning:{efforts:[{id:'high',name:'High'}]}}]}],
+      failures:[{ id:'offline', name:'Offline', message:'unavailable' }]
+    });
+    if (operation === 'selectModel') {
+      if (route.model === 'invalid') return '{}';
+      routes.set(sessionId, route);
+      return JSON.stringify({ selected: route });
+    }
+    return JSON.stringify({ values: { modelSelection: { next: routes.get(sessionId) ?? null },
+      ...(sessionId === 'child' ? {subagent:{mode:'one-shot'}} : {}) } });
+  });
+  const first = await directory.load('a');
+  assert.equal(first.catalog.failures[0].id, 'offline');
+  assert.equal(first.catalog.groups[0].models.length, 2);
+  await directory.select('a', {provider:'local', model:'other', reasoningEffort:'high'});
+  await directory.load('b');
+  await directory.load('a');
+  assert.equal(directory.caption('a'), 'Other · High');
+  assert.equal(directory.caption('b'), 'Base');
+  await directory.load('child');
+  assert.equal(directory.caption('child'), '模型');
+  await assert.rejects(directory.select('a', {provider:'local', model:'invalid'}));
+  assert.equal(directory.caption('a'), 'Other · High');
+});
+
+test('plugin update notice distinguishes failed steps, restoration and success', () => {
+  const { nativePluginUpdateSummary: summary } = load('NativeAdminModels', {});
+  const result = { application:'failed' };
+  assert.equal(summary({step:'check',result}), '更新检查未通过');
+  assert.equal(summary({step:'remove',result}), '旧版本移除失败');
+  assert.equal(summary({step:'install',result,restore:{application:'applied'}}), '更新失败，已恢复旧版本');
+  assert.equal(summary({step:'install',result,restore:{application:'failed'}}), '更新失败，旧版本未恢复');
+  assert.equal(summary({step:'install',result:{application:'cancelled'}}), '更新已取消');
+  assert.equal(summary({step:'install',result:{application:'applied'}}), '已更新');
 });
 
 test('model directory paints per-session cache before refresh and updates the shared caption', async () => {
@@ -2960,10 +3209,11 @@ test('native transport shares only gateway cookies, disables redirects and never
       socketCallbacks.get('open')(null);
       return true;
     }, close: async () => true };
+  let loginHeader = 'pocket='+'b'.repeat(43)+'; Path=/; Secure; HttpOnly';
   const network = { http: { RequestMethod: { GET:'GET',POST:'POST' }, HttpDataType:{STRING:'string'}, createHttp:()=>({
     on(event, callback) { this[event] = callback; },
     async requestInStream(url, options) { calls.push({url,options}); const encoded = new TextEncoder().encode(streamBody); this.dataReceive(encoded.buffer); this.dataEnd(); return code; },
-    async request(url, options) { calls.push({url,options}); return {responseCode:code,header:{'set-cookie':'pocket='+'b'.repeat(43)+'; Path=/; Secure; HttpOnly'},result:streamBody}; }, destroy(){} }) },
+    async request(url, options) { calls.push({url,options}); return {responseCode:code,header:{'set-cookie':loginHeader},result:streamBody}; }, destroy(){} }) },
     webSocket:{createWebSocket:()=>{made++;return socket;}} };
   const {NativeHarnessClient}=load('NativeHarnessClient',{
     '@kit.NetworkKit':network,'@kit.ArkWeb':{webview:{WebCookieManager:{fetchCookie:()=>cookie,configCookie:async(...args)=>configured.push(args),saveCookieAsync:async()=>{}}}},
@@ -2983,6 +3233,11 @@ test('native transport shares only gateway cookies, disables redirects and never
   streamBody = '{}';
   await client.request('/pocket/api/auth/none','POST','{}');
   assert.equal(configured[0][2],false);assert.equal(configured[0][3],true);
+  await assert.rejects(client.loginNative('test'), 'a 200 without a Host session must not finish login');
+  loginHeader = ['unrelated=ignored', 'dsh-auth-test=v1.test.fixture; Path=/; HttpOnly; Secure; SameSite=Strict'];
+  await client.loginNative('test');
+  assert.deepEqual(configured[1], ['https://dsh.example.com/', loginHeader[1], false, true]);
+  assert.equal(configured.length, 2);
   streamBody = JSON.stringify({text:'完整😀'.repeat(400000)});
   assert.equal(await client.operation('{}'),streamBody,'native HTTP must not clip responses above the old 2MB ceiling');
   streamBody = '{}';
@@ -2994,6 +3249,41 @@ test('native transport shares only gateway cookies, disables redirects and never
   code=401;
   await assert.rejects(()=>client.prompt('session','hello'));
   assert.equal(client.uncertain.has('session'),false,'a gateway authentication rejection never admitted the prompt');
+  const admitted = new Set();
+  const original = client.request;
+  const receipts = [{status:'ready',receiptId:'file-1'}];
+  const wires = [];
+  client.request = async (_path, _method, body) => {
+    wires.push(body);
+    admitted.add(JSON.parse(body).requestId);
+    if (wires.length === 1) throw Error('lost receipt');
+    return '{}';
+  };
+  await assert.rejects(client.prompt('target','test','queue',receipts,'original'));
+  assert.equal(client.promptRequestId('target','test',receipts,null,'new'), 'original');
+  assert.equal(client.promptRequestId('target','changed',receipts,null,'new'), 'new');
+  assert.equal(client.promptRequestId('target','test',[],null,'new'), 'new');
+  assert.equal(await client.prompt('target','test','steer',receipts,'new'), 'original');
+  assert.equal(wires[0], wires[1]);
+  assert.equal(admitted.size,1);
+  assert.equal(client.promptRequestId('target','test',receipts,null,'fresh'), 'fresh');
+  const child = {kind:'subagent', parentSessionId:'parent', mode:'continuable'};
+  for (const evidence of ['queue', 'message']) {
+    const id = 'child-' + evidence;
+    let deliveries = 0;
+    client.request = async () => { deliveries++; throw Error('lost child receipt'); };
+    await assert.rejects(client.prompt(id,'test','queue',[],'first',child), /lost child receipt/);
+    client.uncertain.delete(id);
+    await assert.rejects(client.prompt(id,'test','queue',[],'second',child), /已阻止重复发送/);
+    client.models.set(id, {
+      consumedPrompt: value => evidence === 'message' && value === 'first',
+      queue: evidence === 'queue' ? [{rpcId:'first'}] : []
+    });
+    assert.equal(await client.prompt(id,'test','queue',[],'third',child), 'first');
+    assert.equal(deliveries, 1);
+    assert.equal(client.uncertain.has(id), false);
+  }
+  client.request = original;
   await assert.rejects(()=>client.request('/pocket/api/../../other'));
   code=200;
   streamBody=JSON.stringify({ok:true,value:{receiptId:'receipt-one',file:{attachmentId:'a',name:'note.txt',bytes:4}}});
@@ -3311,6 +3601,79 @@ test('older pages cannot resurrect history removed by a newer replacement', () =
   model.apply({type:'snapshot',cursor:100,beforeSeq:90,messages:[{seq:100,id:'event-100',text:'replacement'}],hasMore:true,replacements:[{start:1,end:50}]});
   model.prepend({messages:[{seq:1,id:'event-1',text:'removed'},{seq:51,id:'event-51',text:'kept'}],beforeSeq:1,hasMore:false});
   assert.deepEqual(Array.from(model.messages,row=>row.seq),[51,100]);
+});
+
+test('transcript cache preserves pending restores and budgets mixed UTF-8 at the exact LRU boundary', async t => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const { NativeSessionModel } = load('NativeSessionModel', {});
+  const { nativeStorageEvictionPlan } = load('NativeStorageBudget', {});
+  const pending = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  let delayed = true;
+  const store = {
+    beginTransaction() { db.exec('BEGIN'); },
+    commit() { db.exec('COMMIT'); },
+    rollBack() { db.exec('ROLLBACK'); },
+    async executeSql(sql, args = []) { db.prepare(sql).run(...args); },
+    async querySql(sql, args = []) {
+      if (delayed && sql.startsWith('SELECT chunk_count')) {
+        delayed = false;
+        started.resolve();
+        await pending.promise;
+      }
+      const query = db.prepare(sql);
+      query.setReturnArrays(true);
+      const rows = query.all(...args);
+      let index = -1;
+      return {
+        columnNames: query.columns().map(column => column.name),
+        goToFirstRow() { index = 0; return rows.length > 0; },
+        goToNextRow() { return ++index < rows.length; },
+        getLong(i) { return rows[index][i]; },
+        getString(i) { return rows[index][i]; },
+        close() {}
+      };
+    }
+  };
+  const { NativeTranscriptCache: cache } = load('NativeTranscriptCache', {
+    '@kit.AbilityKit': {}, '@kit.ArkData': { relationalStore: {
+      SecurityLevel: { S3: 1 }, getRdbStore: async () => store
+    } }
+  });
+  const scope = 'fixture';
+  const id = cache.scopeId(scope);
+  const model = new NativeSessionModel();
+  const text = 'abc汉字😀'.repeat(40000);
+  model.apply({ type: 'snapshot', cursor: 0, beforeSeq: 0, hasMore: false,
+    messages: [{ seq: 0, id: 'zero', role: 'assistant', text }] });
+  const payload = JSON.stringify(model.capture());
+  const bytes = Buffer.byteLength(payload);
+  db.exec(`CREATE TABLE transcript_manifest(scope_id TEXT,session_id TEXT,chunk_count INTEGER,
+    updated_at INTEGER,bytes INTEGER,PRIMARY KEY(scope_id,session_id));
+    CREATE TABLE transcript_chunk(scope_id TEXT,session_id TEXT,chunk_index INTEGER,payload TEXT,
+    PRIMARY KEY(scope_id,session_id,chunk_index))`);
+  db.prepare('INSERT INTO transcript_manifest VALUES(?,?,?,?,?)').run(id, 'A', 1, 1, payload.length);
+  db.prepare('INSERT INTO transcript_chunk VALUES(?,?,?,?)').run(id, 'A', 0, payload);
+  const firstRead = cache.loadSession(context, scope, 'A');
+  await started.promise;
+  // Switching away from A saves its as-yet uninitialized in-memory model.
+  await cache.saveSession(context, scope, 'A', new NativeSessionModel());
+  pending.resolve();
+  await firstRead;
+  assert.equal((await cache.loadSession(context, scope, 'A')).messages[0].text, text);
+  assert.equal(await cache.usageScope(context, scope), bytes);
+  await cache.saveSession(context, scope, 'A', model);
+  const candidates = await cache.storageCandidates(context);
+  assert.equal(candidates[0].bytes, bytes);
+  assert.equal(nativeStorageEvictionPlan(candidates, bytes).length, 0);
+  assert.equal(nativeStorageEvictionPlan(candidates, bytes - 1)[0].sessionId, 'A');
+  assert.equal((await cache.loadSession(context, scope, 'A')).messages[0].text, text);
+  const empty = new NativeSessionModel();
+  empty.apply({ type: 'snapshot', cursor: -1, beforeSeq: 0, messages: [], hasMore: false });
+  await cache.saveSession(context, scope, 'A', empty);
+  assert.equal((await cache.loadSession(context, scope, 'A')).messages.length, 0);
 });
 
 test('encrypted transcript snapshots restore messages, replacement state and stream checkpoints', () => {

@@ -1,3 +1,5 @@
+import { nativeQuestionFixture } from './NativeQuestionFixture';
+import { nativeRecoveryQueue, nativeQueueMutation } from './NativeQueueRecoveryFixture';
 import {
   GatewayState,
   NativeDirectoryEntry,
@@ -50,6 +52,7 @@ import {
   NativePluginEntry,
   NativePluginInventory,
   NativePluginRow,
+  NativePluginUpdate,
   NativePluginVersion,
   NativePluginVersionList
 } from './NativeAdminModels';
@@ -331,6 +334,7 @@ class ShowcaseTodoPayload {
 
 class ShowcaseSubagentCatalogRow {
   id: string = '';
+  name: string = '';
   createdAt: number = 0;
   mode: string = 'unknown';
   label: string = '';
@@ -958,6 +962,23 @@ function showcaseLongHistoryMessages(): NativeMessage[] {
 }
 
 function showcaseMessagesFor(state: string): NativeMessage[] {
+  const rows: NativeMessage[] = [];
+  let offset = 0;
+  showcaseSeedRows(state).forEach((row: NativeMessage): void => {
+    row.seq += offset;
+    rows.push(row);
+    if (row.toolName === 'todo_write' && row.phase === 'start') {
+      const snapshot = message(row.id + '-committed', 'detail', row.seq + 1, row.turn, row.step, '');
+      snapshot.eventType = 'todo/write';
+      snapshot.detail = JSON.stringify((JSON.parse(row.args) as ShowcaseTodoPayload).todos);
+      rows.push(snapshot);
+      offset++;
+    }
+  });
+  return rows;
+}
+
+function showcaseSeedRows(state: string): NativeMessage[] {
   if (state === 'showcase-plan') return showcaseMarketingPlanMessages();
   if (state === 'showcase-process') return showcaseMarketingProcessMessages();
   if (state === 'showcase-lineage') return showcaseMarketingLineageMessages();
@@ -966,9 +987,9 @@ function showcaseMessagesFor(state: string): NativeMessage[] {
   if (state === 'showcase-subagent') return showcaseMarketingSubagentMessages();
   if (state === 'showcase-approval') return showcaseMarketingApprovalMessages();
   if (state === 'secret-masked') return showcaseSecretMessages();
-  if (state === 'dock-send-idle' || state === 'dock-send-error' ||
+  if (state.startsWith('queue-') || state === 'dock-send-idle' || state === 'dock-send-error' ||
       state === 'dock-material-quiet' || state === 'interaction-approval' ||
-      state === 'interaction-question' || state === 'permission-current-read-only' ||
+      state === 'interaction-question' || state.startsWith('question-approval-') || state === 'permission-current-read-only' ||
       state === 'permission-current-workspace' || state === 'permission-current-full' ||
       state === 'permission-current-custom' || state === 'permission-menu' ||
       state === 'permission-menu-error' || state === 'permission-full-confirm' ||
@@ -1002,6 +1023,7 @@ function showcaseLongStreamText(): string {
 }
 
 function showcaseQueue(state: string): NativeQueueItem[] {
+  if (state.startsWith('queue-')) return nativeRecoveryQueue(state);
   const showcaseFile = new NativeShowcaseAttachment();
   showcaseFile.id = 'showcase-queue-file-a';
   showcaseFile.kind = 'file';
@@ -1031,6 +1053,8 @@ function showcaseQueue(state: string): NativeQueueItem[] {
 }
 
 function showcaseInteractionFrame(state: string): NativeFrame | null {
+  const questionFrame = nativeQuestionFixture(state, SHOWCASE_SESSION);
+  if (questionFrame) return questionFrame;
   const approval = state === 'interaction-approval' || state === 'approval-workspace-once' ||
     state === 'approval-full-once' || state === 'approval-long-reason' ||
     state === 'approval-submitting' || state === 'showcase-approval';
@@ -1152,10 +1176,13 @@ function showcaseSubagentCatalog(state: string = 'plan-subagent'): ShowcaseSubag
   ];
   const count = state === 'plan-subagent-long-count' ? 128 : definitions.length;
   for (let index = 0; index < count; index++) {
-    const definition = index < definitions.length ? definitions[index] :
-      ['showcase-child-extra-' + index.toString(), 'external', '外部任务 ' + (index + 1).toString()];
+    // Place the actual continuable child past both page boundaries.
+    const slot = state === 'plan-subagent-long-count' && index === 0 ? 100 : index === 100 ? 0 : index;
+    const definition = slot < definitions.length ? definitions[slot] :
+      ['showcase-child-extra-' + slot.toString(), 'external', '外部任务 ' + (index + 1).toString()];
     const row = new ShowcaseSubagentCatalogRow();
     row.id = definition[0];
+    if (index === 100) row.name = 'reviewer-101';
     row.createdAt = 1761900000000 + index;
     row.mode = definition[1];
     row.label = definition[2];
@@ -1168,6 +1195,7 @@ function showcaseNativeSubagentCatalog(state: string): NativeSubagentEntry[] {
   return showcaseSubagentCatalog(state).map((row: ShowcaseSubagentCatalogRow): NativeSubagentEntry => {
     const entry = new NativeSubagentEntry();
     entry.id = row.id;
+    entry.name = row.name;
     entry.createdAt = row.createdAt;
     entry.mode = row.mode;
     entry.label = row.label;
@@ -1266,7 +1294,7 @@ function showcasePlanProjection(planRemoved: boolean): NativePlanProjection {
 }
 
 function showcaseProjectionJson(state: string, sessionId: string, planRemoved: boolean,
-  currentPermission: string = ''): string {
+  currentPermission: string = '', selection?: ShowcaseModelSelection): string {
   const values: Record<string, Object> = {};
   if (sessionId === SHOWCASE_CHILD_CONTINUABLE || sessionId === SHOWCASE_CHILD_ONE_SHOT ||
       sessionId === SHOWCASE_CHILD_UNKNOWN) {
@@ -1274,7 +1302,9 @@ function showcaseProjectionJson(state: string, sessionId: string, planRemoved: b
     values.subagent = showcaseChildIdentity(sessionId, state);
     values.subagentCatalog = [];
   } else {
-    values.modelSelection = new ShowcaseModelSelectionProjection();
+    const projection = new ShowcaseModelSelectionProjection();
+    if (selection) projection.next = selection;
+    values.modelSelection = projection;
     const permission = new NativePermissionSelection();
     permission.currentValue = currentPermission || showcasePermissionCurrent(state);
     values.permissions = permission;
@@ -1312,6 +1342,11 @@ function showcaseSessions(state: string = 'completed', planRemoved: boolean = fa
     state === 'dock-queue-many' ? '多行排队消息' :
     state === 'dock-material-elevated' ? '渐变材质与实时变更' :
     state === 'interaction-approval' ? '审批卡样式检查' :
+    state === 'question-approval-timeout' ? '限时审批' :
+    state === 'question-approval-held' ? '已保留审批' :
+    state === 'queue-resume' ? '恢复排队' :
+    state === 'queue-steering' ? '实时干预' :
+    state === 'queue-retry' ? '确认发送结果' :
     state === 'interaction-question' ? '问题卡样式检查' :
     state === 'permission-current-read-only' ? '当前权限 · 仅可查看' :
     state === 'permission-current-workspace' ? '当前权限 · 工作区内修改' :
@@ -1355,13 +1390,14 @@ function showcaseSessions(state: string = 'completed', planRemoved: boolean = fa
     value.id = row[0];
     value.title = row[1];
     value.cwd = row[2];
+    value.fileRoot = '/workspace/' + row[0];
     value.blank = row[3] === 'true';
     value.running = (state === 'live-change' || state === 'attachments' ||
       state === 'streaming' || state === 'stream-long' || state === 'stream-burst-quiet' || state === 'stream-reconnect' || state === 'stream-repaired' ||
-      state === 'empty' || state === 'dock-queue-pending' ||
+      state === 'queue-steering' || state === 'empty' || state === 'dock-queue-pending' ||
       state === 'dock-queue-authoritative' || state === 'dock-queue-many' ||
       state === 'dock-material-elevated' || state === 'interaction-approval' ||
-      state === 'interaction-question' || state === 'showcase-approval' ||
+      state === 'interaction-question' || state.startsWith('question-approval-') || state === 'showcase-approval' ||
       state === 'approval-workspace-once' ||
       state === 'approval-full-once' || state === 'approval-long-reason' ||
       state === 'approval-submitting') &&
@@ -1383,6 +1419,16 @@ function showcaseSessions(state: string = 'completed', planRemoved: boolean = fa
     }
     return value;
   });
+  if (state === 'plan-subagent-long-count') {
+    const side = new NativeSession();
+    side.id = 'showcase-side';
+    side.title = '仅限侧会话';
+    side.origin = 'side';
+    side.parentSessionId = SHOWCASE_SESSION;
+    side.blank = false;
+    side.updatedAt = 1761900000001;
+    sessions.unshift(side);
+  }
   if (isSubagentFixtureState(state)) {
     [SHOWCASE_CHILD_CONTINUABLE, SHOWCASE_CHILD_ONE_SHOT, SHOWCASE_CHILD_UNKNOWN]
       .forEach((id: string, index: number): void => {
@@ -1509,6 +1555,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
   private receiver: (frame: NativeFrame) => void = (_frame: NativeFrame): void => {};
   private receiverReady: boolean = false;
   private promptSerial: number = 0;
+  private lostPromptId: string = '';
   private timers: number[] = [];
   private childInteractions: Map<string, NativeShowcaseInteraction> =
     new Map<string, NativeShowcaseInteraction>();
@@ -1525,6 +1572,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
   private chatFoldedReplies: string = 'all';
   private chatBusyEnter: string = 'queue';
   private pluginInventory: NativePluginInventory = new NativePluginInventory();
+  private selectedModels: Map<string, ShowcaseModelSelection> = new Map<string, ShowcaseModelSelection>();
   private automationCatalog: NativeAutomationCatalog = new NativeAutomationCatalog();
   private automationDeliveries: Map<string, NativeAutomationDelivery[]> =
     new Map<string, NativeAutomationDelivery[]>();
@@ -1538,10 +1586,17 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     this.reviewMode = reviewMode;
     this.pluginInventory = JSON.parse(this.pluginInventoryJson()) as NativePluginInventory;
     this.automationCatalog = JSON.parse(this.automationCatalogJson()) as NativeAutomationCatalog;
+    if (this.fixtureState === 'automation-editor') {
+      const preview = this.automationTask('automation-feedback');
+      if (preview) {
+        preview.prompt = preview.prompt.repeat(600).slice(0, 16000);
+        preview.promptTruncated = true;
+      }
+    }
     this.seedAutomationHistory();
     this.permissionCurrent = showcasePermissionCurrent(this.fixtureState);
     const seedMessages = showcaseMessagesFor(this.fixtureState);
-    const seedRunning = this.fixtureState === 'live-change' ||
+    const seedRunning = this.fixtureState === 'live-change' || this.fixtureState === 'queue-steering' ||
       this.fixtureState === 'attachments' || this.fixtureState === 'streaming' ||
       this.fixtureState === 'stream-long' || this.fixtureState === 'stream-burst-quiet' || this.fixtureState === 'stream-reconnect' ||
       this.fixtureState === 'empty' || this.fixtureState === 'dock-queue-pending' ||
@@ -1549,7 +1604,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
       this.fixtureState === 'dock-queue-many' ||
       this.fixtureState === 'dock-material-elevated' ||
       this.fixtureState === 'interaction-approval' ||
-      this.fixtureState === 'interaction-question' ||
+      this.fixtureState === 'interaction-question' || this.fixtureState.startsWith('question-approval-') ||
       this.fixtureState === 'showcase-approval' ||
       this.fixtureState === 'approval-workspace-once' ||
       this.fixtureState === 'approval-full-once' ||
@@ -1574,7 +1629,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
         });
     }
     this.interaction.waiting = this.fixtureState === 'interaction-approval' ||
-      this.fixtureState === 'interaction-question' ||
+      this.fixtureState === 'interaction-question' || this.fixtureState.startsWith('question-approval-') ||
       this.fixtureState === 'showcase-approval' ||
       this.fixtureState === 'approval-workspace-once' ||
       this.fixtureState === 'approval-full-once' ||
@@ -1650,7 +1705,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     const value = new GatewayState();
     value.mode = 'host';
     value.authenticated = true;
-    value.pluginVersion = '0.4.0';
+    value.pluginVersion = '0.5.0';
     return value;
   }
 
@@ -1662,7 +1717,11 @@ export class StoreShowcaseClient extends NativeHarnessClient {
   }
 
   sessionCwd(id: string): string {
-    return id === 'showcase-passkey' ? 'Passkey Gateway' : BuildInfo.appName;
+    return '/workspace/' + id;
+  }
+  forFileHost(_id: string, hostId: string): NativeHarnessClient {
+    if (hostId) throw new Error('Unavailable showcase host');
+    return this;
   }
 
   async workspaces(): Promise<NativeWorkspaceSnapshot> {
@@ -1697,6 +1756,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     receive(child ? child.snapshot() :
       reviewSession ? reviewSession.snapshot() : this.interaction.snapshot());
     if (id === SHOWCASE_SESSION) {
+      if (this.fixtureState.startsWith('queue-')) receive(nativeQueueMutation(this.interaction, {}));
       const interaction = showcaseInteractionFrame(this.fixtureState);
       if (interaction) this.emit([interaction], 90);
       if (this.fixtureState === 'stream-burst-quiet' ||
@@ -1850,7 +1910,11 @@ export class StoreShowcaseClient extends NativeHarnessClient {
       const date = this.automationValue(at, 'date');
       const time = this.automationValue(at, 'time');
       task.timeZone = this.automationValue(at, 'time_zone');
-      task.scheduledAt = date && time ? date + 'T' + time + '.000Z' : task.scheduledAt;
+      task.atDate = date;
+      task.atTime = time;
+      const zone = task.timeZone === 'Asia/Shanghai' ? '+08:00' : 'Z';
+      const instant = Date.parse(date + 'T' + time + zone);
+      if (Number.isFinite(instant)) task.scheduledAt = new Date(instant).toISOString();
     } else {
       task.rrule = this.automationValue(timing, 'rrule');
     }
@@ -1862,10 +1926,12 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     task.targetKind = this.automationValue(target, 'kind') || task.targetKind;
     task.targetSessionId = this.automationValue(target, 'sessionId');
     task.targetCwd = '';
+    task.targetWorkspaceId = '';
     task.targetAgentPreset = '';
     const create = target['create'] as Record<string, Object> | undefined;
     if (create) {
       task.targetCwd = this.automationValue(create, 'cwd');
+      task.targetWorkspaceId = this.automationValue(create, 'workspaceId');
       task.targetAgentPreset = this.automationValue(create, 'agentPreset');
     }
   }
@@ -2084,16 +2150,16 @@ export class StoreShowcaseClient extends NativeHarnessClient {
         },
         {
           "id": "automation-feedback",
-          "kind": "weekly",
+          "kind": "at",
           "status": "active",
           "title": "整理产品反馈与高频问题",
           "prompt": "汇总本周反馈，按主题归并高频问题，并标记需要进入规格的条目。",
-          "scheduledAt": "2026-11-04T03:00:00.000Z",
+          "scheduledAt": "2026-11-03T16:30:47.000Z",
           "timeZone": "Asia/Shanghai",
-          "time": "11:00:00",
-          "weekdays": [3],
+          "atDate": "2026-11-04",
+          "atTime": "00:30:47",
           "targetKind": "new_once",
-          "targetCwd": ` + JSON.stringify(BuildInfo.appName) + `,
+          "targetWorkspaceId": "project-feedback",
           "updatedAt": "2026-10-31T08:20:00.000Z"
         },
         {
@@ -2182,6 +2248,10 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     }
     const operation = value.operation;
     const sessionId = typeof value.sessionId === 'string' ? value.sessionId : SHOWCASE_SESSION;
+    if (sessionId === SHOWCASE_SESSION && (operation === 'resumeQueue' || operation === 'updateQueue')) {
+      this.emit([nativeQueueMutation(this.interaction, value)], 24);
+      return '{"accepted":true}';
+    }
     if (operation === 'answerQuestion') {
       const target = sessionId === SHOWCASE_SESSION ?
         this.interaction : this.childInteractions.get(sessionId);
@@ -2290,14 +2360,11 @@ export class StoreShowcaseClient extends NativeHarnessClient {
       next.version = this.nextPatch(bundle.version);
       next.tags = ['latest'];
       next.bundle = true;
-      const current = new NativePluginVersion();
-      current.version = bundle.version;
-      current.bundle = true;
       const versions = new NativePluginVersionList();
       versions.status = 'listed';
       versions.installed = bundle.version;
       versions.registry = 'https://registry.example.invalid';
-      versions.versions = [next, current];
+      versions.versions = [next];
       return JSON.stringify(versions);
     }
     if (operation === 'pluginUpdate') {
@@ -2305,13 +2372,32 @@ export class StoreShowcaseClient extends NativeHarnessClient {
       const version = typeof value.version === 'string' ? value.version : '';
       const bundle = this.pluginBundle(name);
       if (!bundle || !version) throw new NativeHttpError(404, 'plugin_not_found');
+      const update = new NativePluginUpdate();
+      update.from = bundle.version;
+      update.to = version;
+      update.step = 'install';
+      if (this.fixtureState.startsWith('plugins-update-')) {
+        update.result = this.pluginChange(name, bundle.enabled, 'install', 'failed');
+        update.result.changed = false;
+        if (this.fixtureState === 'plugins-update-refused') {
+          update.step = 'check';
+          update.result.errorCode = 'incompatible-version';
+        } else {
+          update.result.errorCode = 'install-failed';
+          const failed = this.fixtureState === 'plugins-update-restore-failed';
+          update.restore = this.pluginChange(name, bundle.enabled, 'install', failed ? 'failed' : 'applied');
+          update.restore.changed = !failed;
+        }
+        return JSON.stringify(update);
+      }
       bundle.version = version;
       bundle.updatable = false;
       const change = this.pluginChange(name, bundle.enabled, 'install', 'restart-required');
       change.restartReason = 'plugin';
       change.bundle = name;
       change.version = version;
-      return JSON.stringify(change);
+      update.result = change;
+      return JSON.stringify(update);
     }
     if (operation === 'pluginRemove') {
       const name = typeof value.name === 'string' ? value.name : '';
@@ -2363,7 +2449,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
       const task = this.automationTask(id);
       if (!task) throw new NativeHttpError(404, 'schedule_not_found');
       const expected = request['expectedUpdatedAt'];
-      if (typeof expected === 'string' && expected !== task.updatedAt) {
+      if (expected !== undefined && expected !== (task.updatedAt || null)) {
         throw new NativeHttpError(409, 'schedule_conflict');
       }
       const patch = request['patch'] as Record<string, Object> | undefined;
@@ -2405,7 +2491,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
       const task = this.automationTask(id);
       if (!task) throw new NativeHttpError(404, 'schedule_not_found');
       const expected = request['expectedUpdatedAt'];
-      if (typeof expected === 'string' && expected !== task.updatedAt) {
+      if (expected !== undefined && expected !== (task.updatedAt || null)) {
         throw new NativeHttpError(409, 'schedule_conflict');
       }
       if (task.executionActive) throw new NativeHttpError(409, 'schedule_execution_pending');
@@ -2534,14 +2620,36 @@ export class StoreShowcaseClient extends NativeHarnessClient {
                 { "id": "max", "name": "最高", "description": "复杂任务" }
               ]
             }
-          }]
+          }` + (this.fixtureState === 'model-menu' ? `,{
+            "id": "deepseek-v4-flash",
+            "name": "DeepSeek-V4-Flash",
+            "reasoning": {
+              "defaultEffort": "off",
+              "efforts": [
+                { "id": "high", "name": "高", "description": "Flash 深入推理" },
+                { "id": "off", "name": "关闭", "description": "直接响应" }
+              ]
+            }
+          }` : '') + `]
         }],
-        "failures": []
+        "failures": ` + (this.fixtureState === 'model-menu' ?
+          '[{"id":"offline","name":"Offline","message":"unavailable"}]' : '[]') + `
       }`;
+    }
+    if (operation === 'selectModel') {
+      const selected = new ShowcaseModelSelection();
+      if (value.provider !== selected.provider || (value.model !== selected.model &&
+          !(this.fixtureState === 'model-menu' && value.model === 'deepseek-v4-flash'))) {
+        throw new NativeHttpError(400, 'unknown_model');
+      }
+      selected.model = value.model as string;
+      selected.reasoningEffort = typeof value.reasoningEffort === 'string' ? value.reasoningEffort : '';
+      this.selectedModels.set(sessionId, selected);
+      return JSON.stringify({ selected: selected });
     }
     if (operation === 'projections') {
       return showcaseProjectionJson(this.fixtureState, sessionId, this.planRemoved,
-        this.permissionCurrent);
+        this.permissionCurrent, this.selectedModels.get(sessionId));
     }
     if (operation === 'planOff') {
       if (this.fixtureState === 'plan-off-error') {
@@ -2614,7 +2722,8 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     });
   }
 
-  async listFiles(_id: string, path: string): Promise<NativeDirectoryListing> {
+  async listFiles(id: string, requested: string): Promise<NativeDirectoryListing> {
+    const path = this.workspaceRelativePath(id, requested);
     const value = new NativeDirectoryListing();
     value.path = path;
     const entries: NativeDirectoryEntry[] = [];
@@ -2785,6 +2894,10 @@ export class StoreShowcaseClient extends NativeHarnessClient {
       throw new Error('发送失败，请重试');
     }
     const resolvedRequestId = requestId || 'showcase-request-' + (++this.promptSerial).toString();
+    if (this.fixtureState === 'queue-retry' && this.lostPromptId === resolvedRequestId) {
+      this.confirmPrompt(id, resolvedRequestId);
+      return resolvedRequestId;
+    }
     const mapped = attachments.map((item: NativeAttachmentDraft): NativeShowcaseAttachment => {
       const value = new NativeShowcaseAttachment();
       value.id = item.id;
@@ -2803,6 +2916,11 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     if (plan.streamFrames.length) {
       this.emit(plan.streamFrames, acknowledgementDelay + 360);
       this.emit(plan.settleFrames, acknowledgementDelay + 820);
+    }
+    if (this.fixtureState === 'queue-retry' && !this.lostPromptId) {
+      this.lostPromptId = resolvedRequestId;
+      this.rememberPrompt(id, text, mode, resolvedRequestId, [], address);
+      throw new Error('发送结果未确认');
     }
     return resolvedRequestId;
   }

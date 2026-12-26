@@ -86,7 +86,7 @@ class NativeHarnessClient {
   cacheKey() { return 'showcase'; }
 }
 
-function loadShowcase() {
+function loadShowcase(state = 'showcase-plan') {
   const source = readFileSync(new URL('StoreShowcaseClient.ets', services), 'utf8');
   const output = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS }
@@ -111,6 +111,8 @@ function loadShowcase() {
       NativeAttachmentDraft: EmptyModel
     },
     './NativeSessionModel': modelExports,
+    './NativeQueueRecoveryFixture': {},
+    './NativeQuestionFixture': { nativeQuestionFixture: () => null },
     './NativeModeSubagent': new Proxy({}, { get: () => EmptyModel }),
     './NativeShowcaseInteraction': {
       NativeShowcaseInteraction,
@@ -162,7 +164,7 @@ function loadShowcase() {
     ArrayBuffer,
     console
   });
-  return new module.exports.StoreShowcaseClient('showcase-plan', true);
+  return new module.exports.StoreShowcaseClient(state, true);
 }
 
 test('store review capability is store-only and checked before a real Host client exists', () => {
@@ -280,6 +282,35 @@ test('device driver hands the credential through a private file and covers revie
   }
 });
 
+test('model menu fixture persists the selected route for exactly one session', async () => {
+  const client = loadShowcase('model-menu');
+  const operation = async body => JSON.parse(await client.operation(JSON.stringify(body)));
+  const catalog = await operation({ operation:'modelCatalog' });
+  assert.equal(catalog.failures.length, 1);
+  const route = {provider: catalog.groups[0].id, model: catalog.groups[0].models[1].id, reasoningEffort:'high'};
+  const reply = await operation({operation:'selectModel', sessionId:'a', ...route});
+  assert.deepEqual(reply.selected, route);
+  const read = async sessionId => (await operation({operation:'projections',sessionId})).values.modelSelection.next;
+  assert.deepEqual(await read('b'), catalog.default);
+  assert.deepEqual(await read('a'), route);
+});
+
+test('update fixtures exercise refusal and both rollback outcomes on retry', async () => {
+  for (const [state, step, restored] of [['plugins-update-refused','check',undefined],
+    ['plugins-update-restored','install','applied'], ['plugins-update-restore-failed','install','failed']]) {
+    const client = loadShowcase(state);
+    const operation = async body => JSON.parse(await client.operation(JSON.stringify(body)));
+    const {name} = (await operation({operation:'pluginsList'})).bundles[0];
+    const {versions} = await operation({operation:'pluginVersions',name});
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const update = await operation({operation:'pluginUpdate',name,version:versions[0].version});
+      assert.equal(update.step, step);
+      assert.equal(update.result.application, 'failed');
+      assert.equal(update.restore?.application, restored);
+    }
+  }
+});
+
 test('executable review client keeps settings, uploads and admin state in process', async () => {
   const client = loadShowcase();
   const operation = body => client.operation(JSON.stringify(body));
@@ -330,6 +361,13 @@ test('executable review client keeps settings, uploads and admin state in proces
     operation: 'automationView', id: 'automation-review'
   }));
   const originalPrompt = builtIn.prompt;
+  for (const operationName of ['automationEdit', 'automationDelete']) {
+    const request = { id: builtIn.id, expectedUpdatedAt: null };
+    await assert.rejects(operation(operationName === 'automationEdit'
+      ? { operation: operationName, request: { ...request, patch: { title: 'stale edit' } } }
+      : { operation: operationName, ...request }),
+    error => error.status === 409 && error.code === 'schedule_conflict');
+  }
   const editedBuiltIn = JSON.parse(await operation({
     operation: 'automationEdit',
     request: {
@@ -365,9 +403,11 @@ test('executable review client keeps settings, uploads and admin state in proces
     operation: 'pluginVersions', name: '@dsh/api-inspector'
   }));
   const nextVersion = versions.versions[0].version;
-  await operation({
+  const updateResult = JSON.parse(await operation({
     operation: 'pluginUpdate', name: '@dsh/api-inspector', version: nextVersion
-  });
+  }));
+  assert.equal(updateResult.step, 'install');
+  assert.equal(updateResult.result.application, 'restart-required');
   plugins = JSON.parse(await operation({ operation: 'pluginsList' }));
   assert.equal(plugins.bundles.find(bundle => bundle.name === '@dsh/api-inspector').version, nextVersion);
   await operation({ operation: 'pluginRemove', name: '@dsh/markdown-check' });

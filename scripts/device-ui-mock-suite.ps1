@@ -81,6 +81,22 @@ $scenarios = @(
   [pscustomobject]@{ Screen = 'conversation'; State = 'dock-material-quiet'; Theme = 'dark'; ImmersiveMaterial = $true },
   [pscustomobject]@{ Screen = 'conversation'; State = 'interaction-approval'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'interaction-approval'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'question-approval-timeout'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'question-approval-timeout'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'question-approval-held'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'question-approval-held'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'queue-resume'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'queue-resume'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'queue-steering'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'queue-steering'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'queue-retry'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'queue-retry'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-update-refused'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-update-refused'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-update-restored'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-update-restored'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-update-restore-failed'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-update-restore-failed'; Theme = 'dark' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'interaction-question'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'interaction-question'; Theme = 'dark' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'permission-current-read-only'; Theme = 'dark' },
@@ -227,6 +243,14 @@ function Get-ExpectedMarker {
     'conversation/dock-material-quiet' { return 'Dock 空闲与发送' }
     'conversation/dock-material-elevated' { return '渐变材质与实时变更' }
     'conversation/interaction-approval' { return '等待审批' }
+    'conversation/question-approval-timeout' { return '限时审批' }
+    'conversation/question-approval-held' { return '已保留审批' }
+    'conversation/queue-resume' { return '恢复排队' }
+    'conversation/queue-steering' { return '实时干预' }
+    'conversation/queue-retry' { return '确认发送结果' }
+    'plugins/plugins-update-refused' { return 'Workspace Tools' }
+    'plugins/plugins-update-restored' { return 'Workspace Tools' }
+    'plugins/plugins-update-restore-failed' { return 'Workspace Tools' }
     'conversation/interaction-question' { return '问题卡样式检查' }
     'conversation/permission-current-read-only' { return '当前权限 · 仅可查看' }
     'conversation/permission-current-workspace' { return '当前权限 · 工作区内修改' }

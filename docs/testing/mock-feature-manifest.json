@@ -42,7 +42,8 @@
       "e2eIds": [
         "LOGIN-ERR-01",
         "LOGIN-ERR-02",
-        "LOGIN-ERR-03"
+        "LOGIN-ERR-03",
+        "DSH04-01"
       ],
       "requiresInteraction": true
     },
@@ -93,7 +94,8 @@
         "device-ui-turn-change-e2e.ps1"
       ],
       "e2eIds": [
-        "MF-01"
+        "MF-01",
+        "DSH04-09"
       ]
     },
     {
@@ -211,7 +213,8 @@
       "e2eIds": [
         "MF-06",
         "CHROME-01",
-        "CHROME-02"
+        "CHROME-02",
+        "DSH04-02"
       ],
       "requiresInteraction": true
     },
@@ -379,7 +382,8 @@
       "e2eIds": [
         "PLAN-UI-E2E-13",
         "PLAN-UI-E2E-14",
-        "PLAN-UI-E2E-15"
+        "PLAN-UI-E2E-15",
+        "DSH04-09"
       ],
       "requiresInteraction": true
     },
@@ -402,7 +406,8 @@
         "MF-16",
         "SUB-19",
         "SUB-20",
-        "SUB-21"
+        "SUB-21",
+        "DSH04-08"
       ],
       "requiresInteraction": true
     },
@@ -485,7 +490,8 @@
         "device-ui-mock-suite.ps1"
       ],
       "e2eIds": [
-        "MF-21"
+        "MF-21",
+        "DSH04-08"
       ]
     },
     {
@@ -520,7 +526,8 @@
         "device-ui-mock-suite.ps1"
       ],
       "e2eIds": [
-        "MF-22"
+        "MF-22",
+        "DSH04-07"
       ]
     },
     {
@@ -553,7 +560,8 @@
       ],
       "e2eIds": [
         "PREVIEW-04",
-        "PREVIEW-04C"
+        "PREVIEW-04C",
+        "DSH04-07"
       ],
       "requiresInteraction": true
     },
@@ -661,7 +669,8 @@
         "device-ui-settings-e2e.ps1"
       ],
       "e2eIds": [
-        "MF-23"
+        "MF-23",
+        "DSH04-11"
       ]
     },
     {
@@ -719,7 +728,8 @@
         "device-ui-mock-suite.ps1"
       ],
       "e2eIds": [
-        "MF-26"
+        "MF-26",
+        "DSH04-10"
       ]
     },
     {
@@ -812,7 +822,8 @@
         "DXM-29",
         "DXM-30",
         "DXM-31",
-        "DXM-32"
+        "DXM-32",
+        "DSH04-09"
       ],
       "requiresInteraction": true
     },
@@ -880,7 +891,8 @@
         "MP-02",
         "MP-03",
         "MP-04",
-        "MP-05"
+        "MP-05",
+        "DSH04-06"
       ],
       "requiresInteraction": true
     },
@@ -986,7 +998,8 @@
         "SR-10",
         "SR-11",
         "SR-12",
-        "SR-13"
+        "SR-13",
+        "DSH04-10"
       ],
       "requiresInteraction": true
     },
@@ -1010,7 +1023,8 @@
         "STR-R2",
         "STR-R3",
         "STR-R4",
-        "STR-R5"
+        "STR-R5",
+        "DSH04-02"
       ],
       "requiresInteraction": true
     },
@@ -1030,6 +1044,62 @@
         "RUN-01",
         "RUN-02",
         "RUN-03"
+      ],
+      "requiresInteraction": true
+    },
+    {
+      "id": "dsh04.interaction",
+      "screens": [
+        "conversation"
+      ],
+      "states": [
+        "question-approval-timeout",
+        "question-approval-held"
+      ],
+      "drivers": [
+        "device-ui-mock-suite.ps1",
+        "device-ui-interaction-e2e.ps1"
+      ],
+      "e2eIds": [
+        "DSH04-03"
+      ],
+      "requiresInteraction": true
+    },
+    {
+      "id": "dsh04.queue-recovery",
+      "screens": [
+        "conversation"
+      ],
+      "states": [
+        "queue-resume",
+        "queue-steering",
+        "queue-retry"
+      ],
+      "drivers": [
+        "device-ui-mock-suite.ps1",
+        "device-ui-queue-recovery-e2e.ps1"
+      ],
+      "e2eIds": [
+        "DSH04-04"
+      ],
+      "requiresInteraction": true
+    },
+    {
+      "id": "dsh04.plugin-toggle",
+      "screens": [
+        "plugins"
+      ],
+      "states": [
+        "plugins-update-refused",
+        "plugins-update-restored",
+        "plugins-update-restore-failed"
+      ],
+      "drivers": [
+        "device-ui-mock-suite.ps1",
+        "device-ui-plugin-toggle-e2e.ps1"
+      ],
+      "e2eIds": [
+        "DSH04-05"
       ],
       "requiresInteraction": true
     }
