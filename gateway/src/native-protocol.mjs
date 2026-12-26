@@ -132,6 +132,14 @@ function validAssistantStream(stream) {
   });
 }
 
+/** Preserve an explicit reset separately from an absent or malformed snapshot. */
+export function normalizeTodosRaw(value) {
+  if (value === null) return 'null';
+  if (!Array.isArray(value) || !value.every(item => typeof item?.content === 'string' &&
+    item.content.trim() && ['pending', 'in_progress', 'completed'].includes(item.status))) return undefined;
+  return JSON.stringify(value.map(({ content, status }) => ({ content, status })));
+}
+
 /** Normalize the complete Plan projection wire value. */
 export function normalizePlanProjection(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -150,18 +158,22 @@ export function normalizeSubagentCatalog(value) {
   if (!Array.isArray(value)) return null;
   const seen = new Set();
   const rows = [];
-  for (const entry of value.slice(0, 100)) {
+  for (const entry of value) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
         !sessionIdValid(entry.id) || !nonNegativeSafeInteger(entry.createdAt) ||
         !subagentModes.has(entry.mode)) continue;
     if (seen.has(entry.id)) continue;
     const label = normalizeProjectionLabel(entry.label);
     if (entry.mode === 'continuable' && !label) continue;
+    const name = (entry.mode === 'continuable' || entry.mode === 'external') &&
+      typeof entry.name === 'string' && entry.name !== 'lead' && /^[a-z][a-z0-9-]{0,31}$/.test(entry.name)
+      ? entry.name : '';
     seen.add(entry.id);
     rows.push({
       id: entry.id,
       createdAt: entry.createdAt,
       mode: entry.mode,
+      ...(name ? { name } : {}),
       ...(label ? { label } : {})
     });
   }
@@ -259,7 +271,7 @@ export function normalizeQueuedState(value) {
   let textBudget = 64 * 1024;
   for (const item of value) {
     if (result.length >= 50 || !item || typeof item !== 'object' || Array.isArray(item)) continue;
-    if (typeof item.id !== 'string' || !item.id || item.id.length > 160 || item.placement !== 'queued' ||
+    if (typeof item.id !== 'string' || !item.id || item.id.length > 160 || !['queued', 'steering'].includes(item.placement) ||
         (item.rpcId !== undefined &&
           (typeof item.rpcId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(item.rpcId))) ||
         (!Array.isArray(item.content) && !Array.isArray(item.blocks))) continue;
@@ -284,7 +296,7 @@ export function normalizeQueuedState(value) {
     if (!blocks.length) continue;
     result.push({
       id: item.id,
-      placement: 'queued',
+      placement: item.placement,
       ...(item.rpcId === undefined ? {} : { rpcId: item.rpcId }),
       ...(typeof item.sourceKind === 'string' && item.sourceKind
         ? { sourceKind: item.sourceKind.slice(0, 64) } : {}),
@@ -296,23 +308,31 @@ export function normalizeQueuedState(value) {
   return result;
 }
 
-/** Convert the modern control projection's next-turn inbox into queue rows. */
+/** Prioritize pending steering while preserving FIFO within each inbox lane. */
 export function queueFromInbox(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value['next-turn'])) return [];
-  return normalizeQueuedState(value['next-turn'].filter(message => {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  const lane = (key, placement) => (Array.isArray(value[key]) ? value[key] : []).filter(message => {
     if (!message || typeof message !== 'object' || Array.isArray(message)) return false;
     const source = message.source;
-    return (source?.kind === 'user' || source?.kind === 'tool-jobs') &&
+    return (source?.kind === 'user' || (placement === 'queued' && source?.kind === 'tool-jobs')) &&
       (source.rpcId === undefined || typeof source.rpcId === 'string');
   }).map(message => ({
     id: message.id,
-    placement: 'queued',
+    placement,
     ...(message.source.rpcId === undefined ? {} : { rpcId: message.source.rpcId }),
     sourceKind: typeof message.source.kind === 'string' ? message.source.kind.slice(0, 64) : '',
     ...(typeof message.source.form === 'string' && message.source.form
       ? { sourceForm: message.source.form.slice(0, 64) } : {}),
     content: message.content
-  })));
+  }));
+  const seen = new Set();
+  return normalizeQueuedState([...lane('next-step', 'steering'), ...lane('next-turn', 'queued')])
+    .filter(item => {
+      const key = item.rpcId ? 'rpc:' + item.rpcId : 'id:' + item.id;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
 }
 
 export function textBlocks(content) {
@@ -388,6 +408,14 @@ export function normalizeRecord(record) {
     };
     structuredMeta = data;
   }
+  else if (event.type === 'todo/write') {
+    const todosRaw = normalizeTodosRaw(data.todos);
+    if (!todosRaw || data.todos === null) return null;
+    role = 'detail';
+    label = '';
+    content = { text: '', reasoning: '' };
+    detail = todosRaw;
+  }
   else if (event.type === 'deliverables/presented') {
     role = 'detail';
     label = '';
@@ -402,7 +430,8 @@ export function normalizeRecord(record) {
   else if (event.type === 'step/end') { role = 'boundary'; label = ''; content = { text: '', reasoning: '' }; }
   else if (event.type === 'approval/asked') { role = 'notice'; label = '等待确认'; content = { text: '', reasoning: '' }; }
   else return null;
-  const parts = event.type === 'user/message' ? data.content : event.type === 'assistant/message' || event.type === 'tool/result' ? data.message?.content : [];
+  const parts = event.type === 'user/message' || event.type === 'tool/ptc-dispatch'
+    ? data.content : event.type === 'assistant/message' || event.type === 'tool/result' ? data.message?.content : [];
   const images = Array.isArray(parts) ? parts.filter(part => part?.type === 'image' && part.attachment).map(part => part.attachment) : [];
   const segments = role === 'assistant' && Array.isArray(parts) ? parts.flatMap(part => {
     if (part?.type === 'text' || part?.type === 'reasoning') return [{ kind: part.type, text: fullText(part.text), blocks: richBlocks(fullText(part.text)), images: [] }];
@@ -422,6 +451,8 @@ export function normalizeRecord(record) {
     metaRaw: JSON.stringify(structuredMeta ?? data.message?.meta ?? data.meta ?? null), contentRaw: JSON.stringify(parts || []),
     errorRaw: JSON.stringify(data.message?.error ?? data.error ?? null),
     blocks: richBlocks(content.text), segments, detail, eventType: event.type, sourceKind, sourceForm,
+    ...(event.type === 'user/message' && typeof source?.rpcId === 'string' &&
+      /^[A-Za-z0-9_-]{1,160}$/.test(source.rpcId) ? { rpcId: source.rpcId } : {}),
     turn: Number.isSafeInteger(data.turn) ? data.turn : -1, step: Number.isSafeInteger(data.step) ? data.step : -1,
     time: Number.isFinite(event.time) ? event.time : 0, callId: callId == null ? '' : String(callId),
     parentCallId: fullText(data.parentCallId), rootCallId: fullText(data.rootCallId),

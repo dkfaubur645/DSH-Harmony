@@ -147,6 +147,10 @@ async function setup(t, options = {}) {
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
     calls.push({ headers: req.headers, value });
+    if (options.rejectDelegation && value.method === '$events/result' && value.payload.args.outcome.kind === 'next') {
+      res.writeHead(503).end();
+      return;
+    }
     if (options.readBytesErrorCode && value.method === 'workspaceFiles/readBytes') {
       res.setHeader('Content-Type','application/json');
       res.end(JSON.stringify({ type:'server-response', rpcId:value.rpcId,
@@ -165,8 +169,8 @@ async function setup(t, options = {}) {
     } else if (value.method === 'workspaceFiles/stat') {
       result = { absolutePath: '/workspace/project/file.txt', version: 'v8', bytes: 7 };
     } else if (value.method === 'workspaceFiles/list') {
-      const path = value.payload.args.path;
-      result = { path: path === '.' ? '' : path, entries: [
+      const path = value.payload.args.location.path;
+      result = { path: path.replace(/^\/workspace\/project\/?/, ''), entries: [
         { name: 'nested', type: 'directory' },
         { name: 'file.txt', type: 'file', size: 7 },
         { name: 'socket', type: 'other' }
@@ -197,7 +201,7 @@ async function setup(t, options = {}) {
         sessionId: 'session', blank: false,
         ...(options.omitAgentAvailable ? {} : { agentAvailable: true }),
         running: true, updatedAt: 42,
-        projections: { values: { title: 'Native session' } }
+        projections: options.listProjections ?? { values: { title: 'Native session', ...options.fileProjections } }
       }] };
     } else if (value.method === 'session/create') result = {sessionId:value.payload.args.request.sessionId};
     else if (value.method === 'pluginManager/listBundles') result = [{
@@ -219,7 +223,7 @@ async function setup(t, options = {}) {
     } else if (value.method === 'pluginManager/listVersions') {
       result = { status: 'listed', installed: '1.2.3', registry: null, omitted: 0, versions: [] };
     } else if (value.method === 'pluginManager/updateBundle') {
-      result = { from: '1.2.3', to: '1.3.0', step: 'install',
+      result = options.pluginUpdate ?? { from: '1.2.3', to: '1.3.0', step: 'install',
         result: { changed: true, application: 'applied', stage: 'install', target: 'dsh.example@1.3.0' } };
     } else if (value.method === 'schedule/catalog') result = [{
       id: 'schedule-one', kind: 'every', title: 'Periodic check', prompt: 'Run the check',
@@ -263,6 +267,10 @@ async function setup(t, options = {}) {
       {ns:'private-provider',value:{credential:'must-not-forward'},revision:1}
     ]};
     else if (value.method === 'settings/mutate') result = {ns:value.payload.args.ns,value:{[value.payload.args.ops[0].path[0]]:value.payload.args.ops[0].value},revision:5};
+    else if (value.method === 'userQuestions/holdTimeout') {
+      assert.deepEqual(value.payload.args, {agentId:'session', id:'host-deadline'});
+      result = !options.expiredDeadline;
+    }
     else if (value.method === 'commands/execute') result = options.commandRejected ?
       { commandId: 'cmd-1', result: { kind: 'error', text: 'preset not applied' } } :
       { commandId: 'cmd-1', result: { kind: 'success', text: 'preset applied' } };
@@ -280,9 +288,29 @@ async function setup(t, options = {}) {
       ],
       defaultPreset: 'workspace-write'
     };
-    else if (value.method === 'session/page') result = { records:[{type:'event',event:{seq:0,type:'user/message',data:{content:[{type:'text',text:'older'}]}}}], cursor:3,hasMore:false };
+    else if (value.method === 'session/events') {
+      assert.equal(route.pathname, '/api/session/events');
+      const { throughSeq, turnWindow } = value.payload.args.request;
+      if (turnWindow && options.turnLookup) {
+        const { opened, released, closed } = options.turnLookup;
+        res.once('close', () => closed.resolve());
+        opened.resolve();
+        await Promise.race([released.promise, closed.promise]);
+        if (res.destroyed) return;
+      }
+      const event = turnWindow ? { seq: 0, type: 'turn/start', time: 1234, data: { turn: 1 } }
+        : { seq: 0, type: 'user/message', data: { content: [{ type: 'text', text: 'older' }] } };
+      result = { records: [{ type: 'event', event }], cursor: throughSeq ?? 3, hasMore: false };
+    }
+    else if (value.method === 'session/projections' && options.projectionBaseline) result = await options.projectionBaseline;
+    else if (value.method === 'models/catalog') result = {
+      default: { provider: 'default', model: 'base' },
+      groups: [{ id: 'provider', name: 'Provider', models: [{ id: 'model', name: 'Model' }] }],
+      failures: [{ id: 'offline', name: 'Offline', message: 'unavailable' }]
+    };
     else if (value.method === 'session/projections') result = {
       kind: 'sequenced', asOfSeq: 12, values: {
+        modelSelection: { next: { provider: 'provider', model: 'model', reasoningEffort: 'high', ignored: true } },
         title: 'Native session',
         plan: { active: false, pending: true },
         subagentCatalog: [{
@@ -315,8 +343,14 @@ async function setup(t, options = {}) {
             {workspaceId:'workspace',title:'Project',path:'/workspace/project',sessionIds:['session']}
           ],archivedSessionIds:['archived'],pinnedSessionIds:['session']}}})); return;
         }
+        if (frame.endpoint === 'userQuestions/watchTimeout') {
+          assert.deepEqual(frame.payload.args,{agentId:'session',id:'host-deadline'});
+          ws.send(JSON.stringify({type:'item',streamId:frame.streamId,value:{remainingMs:60000}}));
+          return;
+        }
         if (frame.endpoint === 'userQuestions/attachWait') {
-          assert.deepEqual(frame.payload.args,{agent:'session',callId:'timed-call'});
+          assert.deepEqual(frame.payload.args,{agentId:'session',callId:'timed-call'});
+          if (options.skipWaitOpening) return;
           ws.send(JSON.stringify({type:'item',streamId:frame.streamId,value:{remainingMs:options.waitRemainingMs ?? 80}}));
           if (options.renewWaitMs) ws.send(JSON.stringify({type:'item',streamId:frame.streamId,value:{remainingMs:options.renewWaitMs}}));
           return;
@@ -375,7 +409,7 @@ async function setup(t, options = {}) {
             attemptId:'attempt',index:2,chunk:{type:'text-delta',text:'lo'}
           }}}));
         } else if(frame.endpoint==='session/observeState') ws.send(JSON.stringify({type:'item',streamId:frame.streamId,value:{
-          running:true,pendingInput:['approval'],queue:[{
+          cursor: 0, running:true,pendingInput:['approval'],queue:[{
             id:'state-queued',placement:'queued',rpcId:'state-request',content:[
               {type:'text',text:'queued from state'},
               {type:'file',attachment:{attachmentId:'file-id',name:'notes.txt',bytes:12}}
@@ -414,9 +448,80 @@ async function setup(t, options = {}) {
   });
   const connect=(headers={},query='')=>new WebSocket(`ws://127.0.0.1:${server.address().port}/pocket/native/live?sessionId=session${query}`,{headers:{Host:'dsh.example.com',Origin:origin,Cookie:cookie,...headers}});
   return {call,upload,calls,uploads,connect,openings,db,
+    emitFrame: frame => { for (const ws of upstreamWS.clients) ws.send(JSON.stringify(frame)); },
     emit: value => { for (const ws of upstreamWS.clients) ws.send(JSON.stringify({type:'item',streamId:'interactions',value})); },
     emitProjection: (streamId, value) => { for (const ws of upstreamWS.clients) ws.send(JSON.stringify({type:'item',streamId,value})); }};
 }
+
+test('session/events pins backward pages and restores the running clock for the opening cut', async t => {
+  const { call, calls, frames, until } = await live(t);
+  await until(() => frames.some(frame => frame.type === 'turn-start' && frame.turnStartedAt === 1234));
+  const session = { kind: 'session', sessionId: 'session' };
+  assert.deepEqual(calls.find(item => item.value.method === 'session/events').value.payload.args, {
+    request: { address: session, throughSeq: 0, turnWindow: { minMessages: 1, minTurns: 1 }, maxMessages: 400 }
+  });
+  for (const address of [session, { kind: 'subagent', parentSessionId: 'parent', childSessionId: 'session', mode: 'continuable' }]) {
+    const response = await call('/pocket/api/native/page', {
+      sessionId: 'session', parentSessionId: address.parentSessionId, parentMode: address.mode, throughSeq: 11, beforeSeq: 1
+    });
+    assert.equal(response.status, 200);
+    const page = JSON.parse(response.text);
+    const latest = calls.filter(item => item.value.method === 'session/events').at(-1);
+    assert.deepEqual(latest.value.payload.args, { request: { address, throughSeq: 11, beforeSeq: 1, maxMessages: 60 } });
+    assert.equal(page.beforeSeq, 0);
+    assert.equal(page.throughSeq, 11);
+    assert.equal(page.hasMore, false);
+    assert.equal(page.messages[0].text, 'older');
+  }
+});
+
+for (const eventType of ['turn/end', 'turn/start', 'user/message']) {
+  test('delayed running-clock lookup across ' + eventType, { timeout: 5000 }, async t => {
+    const turnLookup = {
+      opened: Promise.withResolvers(), released: Promise.withResolvers(), closed: Promise.withResolvers()
+    };
+    const { emitProjection, frames, until } = await live(t, { turnLookup });
+    await turnLookup.opened.promise;
+    const data = eventType === 'turn/end' ? { turn: 1, reason: { kind: 'completed' } }
+      : eventType === 'turn/start' ? { turn: 2 } : { content: [{ type: 'text', text: 'follow up' }] };
+    emitProjection('history', { type: 'event', event: { type: eventType, seq: 1, time: 2345, data } });
+    await until(() => frames.some(frame => frame.type === 'event' && frame.seq === 1));
+    if (eventType === 'user/message') {
+      turnLookup.released.resolve();
+      await until(() => frames.some(frame => frame.type === 'turn-start' && frame.turnStartedAt === 1234));
+    } else {
+      // The old HTTP request must close before its response can be released.
+      await turnLookup.closed.promise;
+      assert.equal(frames.some(frame => frame.type === 'turn-start'), false);
+    }
+  });
+}
+
+test('late projection baselines and stale state cursors cannot roll back titles or queues', async t => {
+  const baseline = Promise.withResolvers();
+  const { emitProjection, frames, until } = await live(t, { projectionBaseline: baseline.promise });
+  const inbox = id => ({ 'next-turn': [{ id, source: { kind: 'user' }, content: [{ type: 'text', text: id }] }] });
+  emitProjection('projections', { type: 'projection', seq: 11, changes: [
+    { key: 'title', val: 'New title' }, { key: 'inbox', val: inbox('new') }
+  ] });
+  await until(() => frames.some(frame => frame.queue?.[0]?.id === 'new'));
+  baseline.resolve({ kind: 'sequenced', asOfSeq: 10, values: {
+    title: 'Old title', inbox: inbox('old'), plan: { active: false, pending: true }
+  } });
+  await until(() => frames.some(frame => frame.type === 'plan' && frame.projectionSeq === 10));
+  emitProjection('state', { cursor: 10, queue: [], running: false });
+  emitProjection('state', { cursor: 12, queue: null, running: true });
+  emitProjection('projections', { type: 'projection', seq: 12, changes: [{ key: 'title', val: 'Marker' }] });
+  await until(() => frames.some(frame => frame.title === 'Marker'));
+  assert.equal(frames.some(frame => frame.title === 'Old title'), false);
+  assert.equal(frames.filter(frame => frame.queueKnown).at(-1).queue[0].id, 'new');
+  emitProjection('state', { cursor: 13, queue: [], running: false });
+  emitProjection('projections', { type: 'projection', seq: 13, changes: [
+    { key: 'inbox', val: inbox('duplicate') }, { key: 'title', val: 'Final' }
+  ] });
+  await until(() => frames.some(frame => frame.title === 'Final'));
+  assert.deepEqual(frames.filter(frame => frame.queueKnown).at(-1).queue, []);
+});
 
 test('current Host projection batches deliver every same-sequence key', async t => {
   const { connect, emitProjection } = await setup(t);
@@ -500,12 +605,27 @@ test('native live forwards bounded authoritative queue rows from state observati
 test('native live forwards modern title projections and ignores malformed values', async t => {
   const {frames,until,emitProjection} = await live(t);
   await until(() => frames.some(frame => frame.type === 'title' && frame.title === 'Initial live title'));
-  emitProjection('projections', {type:'projection',key:'title',value:'Updated live title',seq:2});
+  emitProjection('projections', {type:'projection',key:'title',value:'Updated live title',seq:13});
   await until(() => frames.some(frame => frame.type === 'title' && frame.title === 'Updated live title'));
   const beforeInvalid = frames.filter(frame => frame.type === 'title').length;
-  emitProjection('projections', {type:'projection',key:'title',value:'   ',seq:3});
+  emitProjection('projections', {type:'projection',key:'title',value:'   ',seq:14});
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(frames.filter(frame => frame.type === 'title').length, beforeInvalid);
+});
+
+test('DSH04 todos snapshots preserve resets, live updates and stale sequence rejection', async t => {
+  const todos = [{ content: 'review', status: 'pending' }];
+  assert.equal(normalizedProjectionSnapshot({values:{todos}}).values.todosRaw, JSON.stringify(todos));
+  assert.equal(normalizedProjectionSnapshot({values:{todos:null}}).values.todosRaw, 'null');
+  assert.equal(normalizedProjectionSnapshot({values:{todos:[{}]}}).values.todosRaw, undefined);
+  const { frames, until, emitProjection } = await live(t);
+  await until(() => frames.some(frame => frame.type === 'title'));
+  for (const [seq, val] of [[13, todos], [14, null], [12, todos]]) {
+    emitProjection('projections', {type:'projection', changes:[{key:'todos', val}], seq});
+  }
+  await until(() => frames.some(frame => frame.type === 'todos' && frame.projectionSeq === 14));
+  assert.deepEqual(frames.filter(frame => frame.type === 'todos').map(frame => frame.todosRaw),
+    [JSON.stringify(todos), 'null']);
 });
 
 test('native live forwards typed mode projections and rejects stale per-key values', async t => {
@@ -653,6 +773,7 @@ test('native mode and subagent operations use projection, address and command co
     kind: 'sequenced',
     asOfSeq: 12,
     values: {
+      modelSelection: { next: { provider: 'provider', model: 'model', reasoningEffort: 'high' } },
       plan: { active: false, pending: true },
       subagentCatalog: [{
         id: 'child-a', createdAt: 50, mode: 'continuable', label: 'Reviewer'
@@ -739,6 +860,26 @@ test('native mode and subagent operations use projection, address and command co
   root.close();
 });
 
+test('plugin update preserves failed step and normalized recovery results', async t => {
+  const pluginUpdate = { from: '1.2.3', to: '1.3.0', step: 'check',
+    result: { changed: false, application: 'failed', stage: 'install', target: 'dsh.example' } };
+  const { call } = await setup(t, { pluginUpdate });
+  const request = async () => JSON.parse((await call('/pocket/api/native/operation',
+    { operation: 'pluginUpdate', name: 'dsh.example', version: '1.3.0' })).text);
+  const refused = await request();
+  assert.equal(refused.step, 'check');
+  assert.equal(refused.restore, undefined);
+  pluginUpdate.step = 'install';
+  for (const application of ['applied', 'failed']) {
+    pluginUpdate.restore = { ...pluginUpdate.result, application, extra: 'ignored' };
+    const value = await request();
+    assert.equal(value.step, 'install');
+    assert.equal(value.result.application, 'failed');
+    assert.equal(value.restore.application, application);
+    assert.equal(value.restore.extra, undefined);
+  }
+});
+
 test('native admin operations use fixed plugin and schedule Remotes', async t => {
   const { call, calls } = await setup(t);
   const operation = body => call('/pocket/api/native/operation', body);
@@ -749,7 +890,10 @@ test('native admin operations use fixed plugin and schedule Remotes', async t =>
   assert.equal((await operation({ operation: 'pluginInspect', spec: 'dsh.example@1.2.3' })).status, 200);
   assert.equal((await operation({ operation: 'pluginInstall', spec: 'dsh.example@1.2.3' })).status, 200);
   assert.equal((await operation({ operation: 'pluginVersions', name: 'dsh.example' })).status, 200);
-  assert.equal((await operation({ operation: 'pluginUpdate', name: 'dsh.example', version: '1.3.0' })).status, 200);
+  const update = await operation({ operation: 'pluginUpdate', name: 'dsh.example', version: '1.3.0' });
+  assert.equal(update.status, 200);
+  assert.equal(JSON.parse(update.text).step, 'install');
+  assert.equal(JSON.parse(update.text).result.application, 'applied');
   assert.equal((await operation({ operation: 'pluginRemove', name: 'dsh.example' })).status, 200);
 
   const schedules = await operation({ operation: 'automationList' });
@@ -862,9 +1006,25 @@ test('native changed-files bridge forwards only the authenticated stopped-turn s
   }), null);
 });
 
+test('native file roots prefer the selected execution host and preserve the local session identity', async t => {
+  const remote = await setup(t, { projectionBaseline: { kind: 'sequenced', asOfSeq: 42, values: {
+    workingDirectory: 'C:/workspace', workingDirectoryHost: { id: 'remote', cwd: '/workspace/project' }
+  } } });
+  const projected = JSON.parse((await remote.call('/pocket/api/native/operation', {
+    operation: 'projections', sessionId: 'session'
+  })).text);
+  assert.equal(projected.fileHostId, 'remote');
+  assert.equal(projected.fileRoot, '/workspace/project');
+  assert.equal(projected.cwd, undefined);
+  const local = await setup(t, { fileProjections: { workingDirectory: 'C:/workspace' } });
+  const localRow = JSON.parse((await local.call('/pocket/api/native/sessions')).text).items[0];
+  assert.equal(localRow.fileHostId, undefined);
+  assert.equal(localRow.fileRoot, 'C:/workspace');
+});
+
 test('native file preview uses the official workspaceFiles scope and bounded ranges', async t => {
   const { call, calls } = await setup(t);
-  const response = await call('/pocket/api/native/file', { sessionId: 'session', path: 'README.md', offset: 1, limit: 80 });
+  const response = await call('/pocket/api/native/file', { sessionId: 'session', path: '/workspace/project/README.md', offset: 1, limit: 80 });
   assert.equal(response.status, 200);
   assert.deepEqual(JSON.parse(response.text), {
     absolutePath: '/workspace/project/README.md', version: 'v7', text: '# Fixture\n\npreview',
@@ -872,25 +1032,25 @@ test('native file preview uses the official workspaceFiles scope and bounded ran
   });
   assert.equal(calls.at(-1).value.method, 'workspaceFiles/read');
   assert.deepEqual(calls.at(-1).value.payload.args, {
-    workspaceFileScopeId: 'session', path: 'README.md', range: { offset: 1, limit: 80 }
+    workspaceFileScopeId: 'session', location: { path: '/workspace/project/README.md' }, range: { offset: 1, limit: 80 }
   });
-  assert.equal((await call('/pocket/api/native/file', { sessionId: 'session', path: 'README.md', offset: 0 })).status, 400);
-  assert.equal((await call('/pocket/api/native/file', { sessionId: 'session', path: 'README.md', limit: 501 })).status, 400);
+  assert.equal((await call('/pocket/api/native/file', { sessionId: 'session', path: '/workspace/project/README.md', offset: 0 })).status, 400);
+  assert.equal((await call('/pocket/api/native/file', { sessionId: 'session', path: '/workspace/project/README.md', limit: 501 })).status, 400);
 });
 
 test('native file browser resolves file types, directories and authenticated binary windows', async t => {
   const { call, calls } = await setup(t);
-  const stat = await call('/pocket/api/native/file/stat', { sessionId: 'session', path: 'file.txt' });
+  const stat = await call('/pocket/api/native/file/stat', { sessionId: 'session', path: '/workspace/project/file.txt' });
   assert.equal(stat.status, 200);
   assert.deepEqual(JSON.parse(stat.text), {
     absolutePath: '/workspace/project/file.txt', version: 'v8', bytes: 7
   });
   assert.equal(calls.at(-1).value.method, 'workspaceFiles/stat');
   assert.deepEqual(calls.at(-1).value.payload.args, {
-    workspaceFileScopeId: 'session', path: 'file.txt'
+    workspaceFileScopeId: 'session', location: { path: '/workspace/project/file.txt' }
   });
 
-  const list = await call('/pocket/api/native/file/list', { sessionId: 'session', path: 'src' });
+  const list = await call('/pocket/api/native/file/list', { sessionId: 'session', path: '/workspace/project/src' });
   assert.equal(list.status, 200);
   assert.deepEqual(JSON.parse(list.text), {
     path: 'src', entries: [
@@ -901,21 +1061,21 @@ test('native file browser resolves file types, directories and authenticated bin
   });
   assert.equal(calls.at(-1).value.method, 'workspaceFiles/list');
 
-  const nested = await call('/pocket/api/native/file/list', { sessionId: 'session', path: 'src/nested' });
+  const nested = await call('/pocket/api/native/file/list', { sessionId: 'session', path: '/workspace/project/src/nested' });
   assert.equal(nested.status, 200);
   assert.deepEqual(calls.at(-1).value.payload.args, {
-    workspaceFileScopeId: 'session', path: 'src/nested'
+    workspaceFileScopeId: 'session', location: { path: '/workspace/project/src/nested' }
   });
 
-  const root = await call('/pocket/api/native/file/list', { sessionId: 'session', path: '' });
+  const root = await call('/pocket/api/native/file/list', { sessionId: 'session', path: '/workspace/project' });
   assert.equal(root.status, 200);
   assert.equal(JSON.parse(root.text).path, '');
   assert.deepEqual(calls.at(-1).value.payload.args, {
-    workspaceFileScopeId: 'session', path: '.'
+    workspaceFileScopeId: 'session', location: { path: '/workspace/project' }
   });
 
   const bytes = await call('/pocket/api/native/file/bytes', {
-    sessionId: 'session', path: 'file.txt', offset: 0, length: 8
+    sessionId: 'session', path: '/workspace/project/file.txt', offset: 0, length: 8
   });
   assert.equal(bytes.status, 200);
   assert.deepEqual([...bytes.buffer], [0, 1, 2, 255, 65, 66, 67]);
@@ -926,18 +1086,42 @@ test('native file browser resolves file types, directories and authenticated bin
     bytes: 7, offset: 0, eof: true, length: 7
   });
   assert.equal(calls.at(-1).value.method, 'workspaceFiles/readBytes');
-  assert.deepEqual(calls.at(-1).value.payload.args.options, { range: { offset: 0, length: 8 } });
+  assert.deepEqual(calls.at(-1).value.payload.args, {
+    workspaceFileScopeId: 'session', location: { path: '/workspace/project/file.txt' },
+    options: { range: { offset: 0, length: 8 } }
+  });
+  const resource = await call('/pocket/api/native/file/bytes', {
+    sessionId: 'other', hostId: 'build', path: 'assets/image.png', baseFile: 'D:/docs/index.html'
+  });
+  assert.equal(resource.status, 200);
+  assert.deepEqual(calls.at(-1).value.payload.args, {
+    workspaceFileScopeId: 'other', location: { hostId: 'build', path: 'assets/image.png' },
+    options: { range: { offset: 0, length: 262144 }, baseFile: 'D:/docs/index.html' }
+  });
+  const win = await call('/pocket/api/native/file/stat', {
+    sessionId: 'other', hostId: 'build', path: 'D:/docs/index.html'
+  });
+  assert.equal(win.status, 200);
+  assert.deepEqual(calls.at(-1).value.payload.args, {
+    workspaceFileScopeId: 'other', location: { hostId: 'build', path: 'D:/docs/index.html' }
+  });
+  const count = calls.length;
+  for (const bad of [{path: '.'}, {path: 'relative'}, {path: ''}, {path: '/x', hostId: 1},
+    {path: '/x', hostId: ''}, {path: '/x', hostId: 'bad\0host'}, {path: 'x', baseFile: 'index.html'}]) {
+    assert.equal((await call('/pocket/api/native/file/bytes', {sessionId: 'session', ...bad})).status, 400);
+  }
+  assert.equal(calls.length, count);
 
   assert.equal((await call('/pocket/api/native/file/stat', { sessionId: '../bad', path: 'x' })).status, 400);
-  assert.equal((await call('/pocket/api/native/file/list', { sessionId: 'session', path: 'x'.repeat(4097) })).status, 400);
+  assert.equal((await call('/pocket/api/native/file/list', { sessionId: 'session', path: '/workspace/project/x'.repeat(4097) })).status, 400);
   assert.equal((await call('/pocket/api/native/file/bytes', {
-    sessionId: 'session', path: 'file.txt', length: 2 * 1024 * 1024 + 1
+    sessionId: 'session', path: '/workspace/project/file.txt', length: 2 * 1024 * 1024 + 1
   })).status, 400);
 });
 
 test('native file routes preserve stable workspace-file failures', async t => {
   const { call } = await setup(t, { workspaceFileError: true });
-  const stat = await call('/pocket/api/native/file/stat', { sessionId: 'session', path: 'missing.py' });
+  const stat = await call('/pocket/api/native/file/stat', { sessionId: 'session', path: '/workspace/project/missing.py' });
   assert.equal(stat.status, 409);
   assert.deepEqual(JSON.parse(stat.text), {
     error: '操作未确认，请刷新',
@@ -947,17 +1131,17 @@ test('native file routes preserve stable workspace-file failures', async t => {
 
 test('native workspace file surface is read-only and rejects write-shaped routes', async t => {
   const { call, calls } = await setup(t);
-  await call('/pocket/api/native/file/stat', { sessionId: 'session', path: 'file.txt' });
-  await call('/pocket/api/native/file/list', { sessionId: 'session', path: '' });
+  await call('/pocket/api/native/file/stat', { sessionId: 'session', path: '/workspace/project/file.txt' });
+  await call('/pocket/api/native/file/list', { sessionId: 'session', path: '/workspace/project' });
   await call('/pocket/api/native/file/bytes', {
-    sessionId: 'session', path: 'file.txt', offset: 0, length: 16
+    sessionId: 'session', path: '/workspace/project/file.txt', offset: 0, length: 16
   });
   assert.deepEqual(calls.map(row => row.value.method), [
     'workspaceFiles/stat', 'workspaceFiles/list', 'workspaceFiles/readBytes'
   ]);
   for (const route of ['write', 'delete', 'rename', 'create', 'upload']) {
     assert.equal((await call('/pocket/api/native/file/' + route, {
-      sessionId: 'session', path: 'file.txt'
+      sessionId: 'session', path: '/workspace/project/file.txt'
     })).status, 404);
   }
 });
@@ -965,7 +1149,7 @@ test('native workspace file surface is read-only and rejects write-shaped routes
 test('native binary windows accept empty files and reject unexpected multipart parts', async t => {
   const empty = await setup(t, { emptyReadBytes: true });
   const value = await empty.call('/pocket/api/native/file/bytes', {
-    sessionId: 'session', path: 'empty.txt', offset: 0, length: 16
+    sessionId: 'session', path: '/workspace/project/empty.txt', offset: 0, length: 16
   });
   assert.equal(value.status, 200);
   assert.equal(value.buffer.length, 0);
@@ -975,7 +1159,7 @@ test('native binary windows accept empty files and reject unexpected multipart p
 
   const invalid = await setup(t, { unexpectedAttachment: true });
   const rejected = await invalid.call('/pocket/api/native/file/bytes', {
-    sessionId: 'session', path: 'file.txt', offset: 0, length: 16
+    sessionId: 'session', path: '/workspace/project/file.txt', offset: 0, length: 16
   });
   assert.equal(rejected.status, 502);
 });
@@ -987,6 +1171,18 @@ test('older Host exports are negotiated and an HTML login response never becomes
   assert.deepEqual(JSON.parse((await html.call('/pocket/api/native/operation',{operation:'capabilities',sessionId:'session'})).text),{copyMarkdown:false,downloadLog:false});
   assert.equal((await html.call('/pocket/api/native/export?sessionId=session&format=markdown')).status,502);
   assert.equal((await html.call('/pocket/api/native/export?sessionId=session&format=zip')).status,502);
+});
+
+test('session list preserves each projection watermark and its sequence space', async t => {
+  for (const kind of ['cached', 'sequenced']) {
+    const { call } = await setup(t, { listProjections: {
+      kind, asOfSeq: 41, values: { plan: { active: true, pending: false } }
+    } });
+    const row = JSON.parse((await call('/pocket/api/native/sessions')).text).items[0];
+    assert.equal(row.projectionKind, kind);
+    assert.equal(row.projectionAsOfSeq, 41);
+    assert.equal(row.projections.plan.active, true);
+  }
 });
 
 test('native adapter uses official RPC envelopes and keeps upstream credentials server-side',async t=>{
@@ -1015,6 +1211,15 @@ test('native session list keeps unknown parent availability unknown', async t =>
   const sessions = await call('/pocket/api/native/sessions');
   assert.equal(sessions.status, 200);
   assert.equal(Object.hasOwn(JSON.parse(sessions.text).items[0], 'agentAvailable'), false);
+});
+
+test('resumeQueue wakes a session with no extra prompt, text or item', async t => {
+  const {call,calls} = await setup(t);
+  const path = '/pocket/api/native/operation';
+  assert.equal((await call(path,{operation:'resumeQueue'})).status,400);
+  assert.equal((await call(path,{operation:'resumeQueue',sessionId:'session',text:'ignored'})).status,200);
+  assert.equal(calls.at(-1).value.method,'session/resumeQueue');
+  assert.deepEqual(calls.at(-1).value.payload.args,{request:{sessionId:'session'}});
 });
 
 test('Workspace baseline, named Session creation and archive/pin commands use the public controller contracts',async t=>{
@@ -1186,8 +1391,19 @@ test('native history and stream preserve arbitrarily long Unicode content withou
 test('advanced native commands use exact public Session contracts and reject arbitrary RPCs', async t => {
   const {call,calls} = await setup(t);
   const operation = body => call('/pocket/api/native/operation',body);
-  assert.equal((await operation({operation:'modelCatalog'})).status,200);
+  const catalog = await operation({operation:'modelCatalog'});
+  assert.equal(catalog.status,200);
+  assert.equal(calls.at(-1).value.method,'models/catalog');
   assert.deepEqual(calls.at(-1).value.payload,{args:{}});
+  assert.equal(JSON.parse(catalog.text).failures[0].id, 'offline');
+  assert.equal(JSON.parse(catalog.text).groups[0].models[0].id, 'model');
+  const projected = await operation({operation:'projections',sessionId:'session'});
+  assert.deepEqual(JSON.parse(projected.text).values.modelSelection,
+    {next: {provider:'provider',model:'model',reasoningEffort:'high'}});
+  for (const next of [{ provider: '', model: 'm' }, { provider: 'p', model: 'm', reasoningEffort: 42 }]) {
+    assert.equal(normalizedProjectionSnapshot({ values: { modelSelection: { next } } }).values.modelSelection, undefined);
+  }
+  assert.deepEqual(normalizedProjectionSnapshot({ values: { modelSelection: { next: null } } }).values.modelSelection, { next: null });
   assert.equal((await operation({operation:'rename',sessionId:'session',title:'标题'.repeat(2000)})).status,400);
   assert.equal((await operation({operation:'rename',sessionId:'session',title:'标题'.repeat(20)})).status,200);
   assert.equal(calls.at(-1).value.method,'session/rename');
@@ -1231,11 +1447,11 @@ test('native request magnitude caps bound prompts, attachments, images, uploads 
 
 test('binary reads relay only stable decision codes from the Host', async t => {
   const stable = await setup(t, { readBytesErrorCode: 'workspace-file/not-found' });
-  const accepted = await stable.call('/pocket/api/native/file/bytes',{sessionId:'session',path:'file.txt',offset:0,length:16});
+  const accepted = await stable.call('/pocket/api/native/file/bytes',{sessionId:'session',path:'/workspace/project/file.txt',offset:0,length:16});
   assert.equal(accepted.status,409);
   assert.equal(JSON.parse(accepted.text).code,'workspace-file/not-found');
   const unstable = await setup(t, { readBytesErrorCode: 'internal/fancy-new-code' });
-  const rejected = await unstable.call('/pocket/api/native/file/bytes',{sessionId:'session',path:'file.txt',offset:0,length:16});
+  const rejected = await unstable.call('/pocket/api/native/file/bytes',{sessionId:'session',path:'/workspace/project/file.txt',offset:0,length:16});
   assert.equal(rejected.status,502);
   assert.equal(JSON.parse(rejected.text).code,undefined);
 });
@@ -1315,6 +1531,63 @@ test('native question answers validate exact IDs and choices; other scopes deleg
   assert.equal(frames.some(frame=>frame.eventId==='other'),false);
 });
 
+test('blocking question timeout is held by Host, including cross-client holds and cancellations', async t => {
+  const {call,calls,frames,emit,emitFrame,until}=await live(t);
+  const request={questions:[{id:'q',question:'Approve?',options:[{label:'Yes'},{label:'No'}],
+    intent:{kind:'approval',approve:'Yes',reject:'No'}}],timeout:{id:'host-deadline'}};
+  for (const eventId of ['local','remote','expired']) {
+    emit({type:'waterfall',event:'user-questions/request',eventId,agentId:'session',request});
+    await until(()=>frames.some(f=>f.eventId===eventId && f.remainingMs===60000));
+    const {connectionId}=frames.find(f=>f.eventId===eventId);
+    const engage=()=>call('/pocket/api/native/answer',{connectionId,eventId,engage:true});
+    const streamId='deadline:'+eventId;
+    if (eventId==='local') assert.equal((await engage()).status,200);
+    if (eventId!=='expired') {
+      emitFrame({type:'item',streamId,value:{held:true}});
+      await until(()=>frames.some(f=>f.eventId===eventId && f.remainingMs===-1));
+    }
+    emitFrame({type:'end',streamId});
+    emit({type:'cancel',eventId});
+    await until(()=>frames.some(f=>f.type==='interaction-ended' && f.eventId===eventId));
+    assert.equal((await engage()).status,409);
+  }
+  assert.equal(calls.filter(c=>c.value.method==='userQuestions/holdTimeout').length,1);
+  assert.equal(calls.some(c=>c.value.method==='$events/result'),false);
+});
+
+test('blocking question refuses to confirm a hold after the Host deadline', async t => {
+  const {call,frames,emit,until}=await live(t,{expiredDeadline:true});
+  const eventId='missed';
+  emit({type:'waterfall',event:'user-questions/request',eventId,agentId:'session',
+    request:{questions:[{id:'q',question:'Choose'}],timeout:{id:'host-deadline'}}});
+  await until(()=>frames.some(f=>f.eventId===eventId && f.remainingMs===60000));
+  const {connectionId}=frames.find(f=>f.eventId===eventId);
+  assert.equal((await call('/pocket/api/native/answer',{connectionId,eventId,engage:true})).status,409);
+  assert.equal(frames.some(f=>f.eventId===eventId && f.remainingMs===-1),false);
+  emit({type:'cancel',eventId});
+  await until(()=>frames.some(f=>f.type==='interaction-ended' && f.eventId===eventId));
+});
+
+test('blocking approval sends exactly one opaque decision and rejects repeats', async t => {
+  const {call,calls,frames,emit,until}=await live(t);
+  const intent={kind:'approval',approve:'yes',reject:'no',remember:{approve:'always',reject:'never'}};
+  const labels=['no','always','yes','never'];
+  for (const eventId of labels) {
+    const request={questions:[{id:'q',question:'Approve?',options:labels.map(label=>({label})),intent}]};
+    emit({type:'waterfall',event:'user-questions/request',eventId,agentId:'session',request});
+    await until(()=>frames.some(f=>f.eventId===eventId));
+    const {connectionId}=frames.find(f=>f.eventId===eventId);
+    const submit=selected=>call('/pocket/api/native/answer',{connectionId,eventId,
+      value:{answers:[{id:'q',selected,custom:'',skipped:false}]}});
+    assert.equal((await submit([])).status,400);
+    assert.equal((await submit([eventId])).status,200);
+    assert.equal((await submit([eventId])).status,409);
+    const results=calls.filter(c=>c.value.method==='$events/result' && c.value.payload.args.eventId===eventId);
+    assert.equal(results.length,1);
+    assert.deepEqual(results[0].value.payload.args.outcome,{kind:'result',value:{answers:[{id:'q',selected:[eventId]}]}});
+  }
+});
+
 test('timed question claims start the deadline and user engagement preserves the wait', async t => {
   const {call,calls,frames,emit,until,openings} = await live(t);
   const request={questions:[{id:'q',question:'Choose',options:[{label:'A'}]}],wait:{timed:true,callId:'timed-call'}};
@@ -1332,6 +1605,45 @@ test('timed question claims start the deadline and user engagement preserves the
   assert.equal(calls.at(-1).value.payload.args.outcome.error.code,'ASK_TIMED_OUT');
 });
 
+
+test('timed wait failure closes the generation when delegation fails', { timeout: 5000 }, async t => {
+  const { ws, calls, openings, emit, emitFrame, until } = await live(t, { skipWaitOpening: true, rejectDelegation: true });
+  const closed = once(ws, 'close');
+  emit({ type: 'waterfall', event: 'user-questions/request', eventId: 'unavailable', agentId: 'session',
+    request: { wait: { timed: true, callId: 'timed-call' } } });
+  await until(() => openings.some(frame => frame.streamId === 'wait:unavailable'));
+  emitFrame({ type: 'error', streamId: 'wait:unavailable', error: { code: 'gateway/internal', message: '', details: {} } });
+  assert.equal((await closed)[0], 1011);
+  assert.equal(calls.filter(item => item.value.method === '$events/result').length, 1);
+});
+
+for (const skipWaitOpening of [true, false]) {
+  test('timed wait failure delegates exactly once ' + (skipWaitOpening ? 'before opening' : 'during countdown'), async t => {
+    const { frames, calls, openings, emit, emitFrame, until, call } = await live(t, { skipWaitOpening, waitRemainingMs: 5000 });
+    const request = { questions: [{ id: 'q', question: 'Choose', options: [{ label: 'A' }] }], wait: { timed: true, callId: 'timed-call' } };
+    const ask = eventId => emit({ type: 'waterfall', event: 'user-questions/request', eventId, agentId: 'session', request });
+    const fail = id => emitFrame({ type: 'error', streamId: 'wait:' + id, error: { code: 'gateway/internal', message: '', details: {} } });
+    ask('failed');
+    await until(() => skipWaitOpening ? openings.some(frame => frame.streamId === 'wait:failed')
+      : frames.some(frame => frame.type === 'interaction' && frame.eventId === 'failed'));
+    fail('failed');
+    emitFrame({ type: 'end', streamId: 'wait:failed' });
+    emit({ type: 'cancel', eventId: 'failed' });
+    const outcomes = id => calls.filter(item => item.value.method === '$events/result' && item.value.payload.args.eventId === id);
+    await until(() => outcomes('failed').length > 0);
+    ask('cancelled-first');
+    await until(() => openings.some(frame => frame.streamId === 'wait:cancelled-first'));
+    emit({ type: 'cancel', eventId: 'cancelled-first' });
+    fail('cancelled-first');
+    emit({ type: 'waterfall', event: 'approval/request', eventId: 'marker', agentId: 'session', request: { toolName: 'shell' } });
+    await until(() => frames.some(frame => frame.eventId === 'marker'));
+    const connectionId = frames.find(frame => frame.eventId === 'marker').connectionId;
+    assert.equal((await call('/pocket/api/native/answer', { connectionId, eventId: 'failed', engage: true })).status, 409);
+    assert.deepEqual(outcomes('failed').map(item => item.value.payload.args.outcome), [{ kind: 'next' }]);
+    assert.equal(outcomes('cancelled-first').length, 0);
+    assert.equal(frames.filter(frame => frame.type === 'interaction-ended' && frame.eventId === 'failed').length, 1);
+  });
+}
 
 test('wait renewal replaces the previous deadline instead of stacking timers', async t => {
   const {calls,frames,emit,until} = await live(t,{waitRemainingMs:60,renewWaitMs:5000});
@@ -1388,7 +1700,7 @@ test('continued question RPC uses agent scope rather than an invented request wr
   const answer={answers:[{id:'q',selected:[],custom:'continue'}]};
   assert.equal((await call('/pocket/api/native/operation',{operation:'answerQuestion',sessionId:'session',callId:'call',answer})).status,200);
   assert.equal(calls.at(-1).value.method,'userQuestions/answer');
-  assert.deepEqual(calls.at(-1).value.payload.args,{agent:'session',callId:'call',answer});
+  assert.deepEqual(calls.at(-1).value.payload.args,{agentId:'session',callId:'call',answer});
 });
 
 test('live transport delivers a complete Unicode record above former upstream and downstream ceilings', async t => {

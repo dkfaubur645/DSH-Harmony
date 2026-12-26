@@ -11,6 +11,7 @@ import {
   normalizePermissionPreset,
   normalizePermissionSelection,
   normalizePlanProjection,
+  normalizeTodosRaw,
   normalizeProjectionTitle,
   normalizeQueuedState,
   normalizeSubagentAddress,
@@ -113,8 +114,20 @@ export function normalizedProjectionSnapshot(value) {
   const raw = source.values && typeof source.values === 'object' && !Array.isArray(source.values)
     ? source.values : {};
   const values = {};
+  const next = raw.modelSelection?.next;
+  if (next === null) values.modelSelection = { next: null };
+  else if (next && [next.provider, next.model].every(id =>
+    typeof id === 'string' && id.trim() && id.length <= IDENTIFIER_LIMIT) &&
+    (next.reasoningEffort === undefined || (typeof next.reasoningEffort === 'string' && next.reasoningEffort.length <= 64))) {
+    values.modelSelection = { next: {
+      provider: next.provider, model: next.model,
+      ...(next.reasoningEffort === undefined ? {} : { reasoningEffort: next.reasoningEffort })
+    } };
+  }
   const plan = normalizePlanProjection(raw.plan);
   if (plan) values.plan = plan;
+  const todosRaw = normalizeTodosRaw(raw.todos);
+  if (todosRaw !== undefined) values.todosRaw = todosRaw;
   const catalog = normalizeSubagentCatalog(raw.subagentCatalog);
   if (catalog) values.subagentCatalog = catalog;
   if (Object.prototype.hasOwnProperty.call(raw, 'subagent')) {
@@ -146,8 +159,38 @@ const PROMPT_IMAGES_LIMIT = 16;
 const IMAGE_DATA_LIMIT = 16 * 1024 * 1024;
 const TITLE_LIMIT = 160;
 const ANSWER_CUSTOM_LIMIT = 4096;
+
+// Native draft state (including "skipped") is not part of the Host schema.
+function questionAnswer(answers) {
+  return { answers: answers.map(({ id, selected, custom }) =>
+    ({ id, selected, ...(custom?.trim() ? { custom: custom.trim() } : {}) })) };
+}
 const IDENTIFIER_LIMIT = 160;
 const PATH_LIMIT = 4096;
+
+function absoluteWorkspacePath(path) {
+  return typeof path === 'string' && path.length <= PATH_LIMIT && !path.includes('\0') &&
+    (path.startsWith('/') || path.startsWith('\\\\') || /^[a-z]:[/\\]/i.test(path));
+}
+
+function fileScope(body, baseFile) {
+  const { sessionId, hostId, path } = body || {};
+  if (!sessionIdValid(sessionId) || typeof path !== 'string' || !path.trim() ||
+      path.length > PATH_LIMIT || path.includes('\0') ||
+      (baseFile === undefined ? !absoluteWorkspacePath(path) : !absoluteWorkspacePath(baseFile)) ||
+      (hostId !== undefined && (typeof hostId !== 'string' || !hostId ||
+        hostId.length > PATH_LIMIT || hostId.includes('\0')))) return null;
+  return { workspaceFileScopeId: sessionId, location: hostId === undefined ? { path } : { hostId, path } };
+}
+
+function sessionFileRoot(values) {
+  const host = values?.workingDirectoryHost;
+  if (absoluteWorkspacePath(host?.cwd) && typeof host.id === 'string' && host.id &&
+      !host.id.includes('\0') && host.id.length <= PATH_LIMIT) {
+    return { fileHostId: host.id, fileRoot: host.cwd };
+  }
+  return absoluteWorkspacePath(values?.workingDirectory) ? { fileRoot: values.workingDirectory } : {};
+}
 
 // Stable decision codes are the only upstream error codes a client ever sees.
 function stableDecisionCode(code) {
@@ -155,6 +198,7 @@ function stableDecisionCode(code) {
     'directory-picker/unavailable', 'directory-picker/unreadable', 'directory-picker/exists', 'directory-picker/create-failed',
     'workspace-file/not-found', 'workspace-file/not-directory', 'workspace-file/not-regular-file',
     'workspace-file/not-text', 'workspace-file/outside-workspace', 'workspace-file/too-large',
+    'workspace-file/host-not-authorized', 'workspace-file/host-unavailable',
     'gateway/bad-request', 'gateway/lookup-not-found',
     'session/writer-held', 'session/migration-required',
     'subagent/attachment-invalid', 'subagent/delivery-unavailable',
@@ -163,7 +207,9 @@ function stableDecisionCode(code) {
     (typeof code === 'string' && /^(?:plugin-manager|schedule)\/[A-Za-z0-9-]+$/.test(code));
 }
 
-export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ownerOf, ownerContext }) {
+export function createNativeHarness({ upstream, upstreamCookie, upstreamFetch, publicOrigin, ownerOf, ownerContext }) {
+  const fetch = upstreamFetch ?? globalThis.fetch;
+  const socketAuthority = new URL(upstreamFetch ? publicOrigin : upstream);
   const credential = () => typeof upstreamCookie === 'function' ? upstreamCookie(ownerContext?.getStore()) : upstreamCookie;
   const connections = new Map();
   const target = new URL(upstream);
@@ -200,10 +246,9 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       : method === 'answerQuestion' ? 'userQuestions/answer'
         : 'session/' + method;
     const args = unwrapped ? request
-      : method === 'answerQuestion' ? { agent: request.sessionId, callId: request.callId, answer: request.answer }
+      : method === 'answerQuestion' ? { agentId: request.sessionId, callId: request.callId, answer: request.answer }
         : method === 'list' ? { _request: request }
-          : method === 'modelCatalog' ? {}
-            : { request };
+          : { request };
     return rpcArgs(endpoint, args, signal);
   }
   async function rpcWithBytes(method, request, signal) {
@@ -273,7 +318,7 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
     const url = new URL('/api/remote.mux', target); url.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
     const cookie = await credential();
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(url, { headers: { Cookie: cookie, Origin: target.origin }, handshakeTimeout: 10000 });
+      const ws = new WebSocket(url, { headers: { Cookie: cookie, Host: socketAuthority.host, Origin: socketAuthority.origin }, handshakeTimeout: 10000 });
       let done = false;
       const finish = (error, value) => {
         if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', aborted);
@@ -313,10 +358,15 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
           titleKnown: typeof row.projections?.values?.title === 'string',
           ...(typeof row.blank === 'boolean' ? { blank: row.blank } : {}),
           ...(typeof row.cwd === 'string' ? { cwd: row.cwd } : {}),
+          ...sessionFileRoot(row.projections?.values),
           ...(typeof row.origin === 'string' ? { origin: row.origin } : {}),
           ...(typeof row.parentSessionId === 'string' ? { parentSessionId: row.parentSessionId } : {}),
           ...(typeof row.projections?.values?.agentPreset === 'string' ? { agentPreset: row.projections.values.agentPreset } : {}),
-          ...(Object.keys(projections.values).length ? { projections: projections.values } : {}),
+          ...(Object.keys(projections.values).length ? {
+            projections: projections.values,
+            projectionKind: row.projections?.kind === 'sequenced' ? 'sequenced' : 'cached',
+            projectionAsOfSeq: projections.asOfSeq
+          } : {}),
           ...(typeof row.agentAvailable === 'boolean' ? { agentAvailable: row.agentAvailable } : {}),
           running: row.running === true,
           updatedAt: Number.isFinite(row.updatedAt) ? row.updatedAt : 0
@@ -407,15 +457,16 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       });
       if (req.body.parentSessionId !== undefined && !subagent) return res.sendStatus(400);
       const address = subagent || { kind: 'session', sessionId: req.body.sessionId };
-      const value = await rpc('page', { address, beforeSeq: req.body.beforeSeq, ...(Number.isSafeInteger(req.body.throughSeq) ? { throughSeq: req.body.throughSeq } : {}), maxMessages: 60 }, signal);
+      const value = await rpc('events', { address, beforeSeq: req.body.beforeSeq, ...(Number.isSafeInteger(req.body.throughSeq) ? { throughSeq: req.body.throughSeq } : {}), maxMessages: 60 }, signal);
       const history = normalizedHistory(value.records);
       res.json({ ...history, hasMore: value.hasMore || history.trimmed, cursor: value.cursor, beforeSeq: value.records?.[0]?.event?.seq ?? req.body.beforeSeq, throughSeq: value.cursor });
     }));
     app.post('/pocket/api/native/file', guarded(async (req, res, signal) => {
-      const { sessionId, path, offset = 1, limit = 240 } = req.body || {};
-      if (!sessionIdValid(sessionId) || typeof path !== 'string' || !path.trim() || path.length > 4096 ||
+      const { offset = 1, limit = 240 } = req.body || {};
+      const scope = fileScope(req.body);
+      if (!scope ||
         !Number.isSafeInteger(offset) || offset < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) return res.sendStatus(400);
-      const value = await rpc('workspaceFiles/read', { workspaceFileScopeId: sessionId, path,
+      const value = await rpc('workspaceFiles/read', { ...scope,
         range: { offset, limit } }, signal);
       if (typeof value?.absolutePath !== 'string' || typeof value?.text !== 'string' ||
         typeof value?.version !== 'string' || !value.version ||
@@ -426,11 +477,9 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
         lines: value.lines, offset: value.offset, eof: value.eof });
     }));
     app.post('/pocket/api/native/file/stat', guarded(async (req, res, signal) => {
-      const { sessionId, path } = req.body || {};
-      if (!sessionIdValid(sessionId) || typeof path !== 'string' || !path.trim() || path.length > 4096) {
-        return res.sendStatus(400);
-      }
-      const value = await rpc('workspaceFiles/stat', { workspaceFileScopeId: sessionId, path }, signal);
+      const scope = fileScope(req.body);
+      if (!scope) return res.sendStatus(400);
+      const value = await rpc('workspaceFiles/stat', scope, signal);
       if (typeof value?.absolutePath !== 'string' || typeof value?.version !== 'string' || !value.version ||
           (value.bytes !== undefined && (!Number.isSafeInteger(value.bytes) || value.bytes < 0))) {
         throw Error('Invalid workspace file stat');
@@ -442,9 +491,9 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       });
     }));
     app.post('/pocket/api/native/file/list', guarded(async (req, res, signal) => {
-      const { sessionId, path } = req.body || {};
-      if (!sessionIdValid(sessionId) || typeof path !== 'string' || path.length > 4096) return res.sendStatus(400);
-      const value = await rpc('workspaceFiles/list', { workspaceFileScopeId: sessionId, path: path || '.' }, signal);
+      const scope = fileScope(req.body);
+      if (!scope) return res.sendStatus(400);
+      const value = await rpc('workspaceFiles/list', scope, signal);
       if (typeof value?.path !== 'string' || !Array.isArray(value.entries) || typeof value.truncated !== 'boolean') {
         throw Error('Invalid workspace directory listing');
       }
@@ -459,15 +508,14 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       res.json({ path: value.path, entries, truncated: value.truncated });
     }));
     app.post('/pocket/api/native/file/bytes', guarded(async (req, res, signal) => {
-      const { sessionId, path, baseFile, offset = 0, length = 262144 } = req.body || {};
-      if (!sessionIdValid(sessionId) || typeof path !== 'string' || !path.trim() || path.length > 4096 ||
-          (baseFile !== undefined && (typeof baseFile !== 'string' || !baseFile || baseFile.length > 4096)) ||
+      const { baseFile, offset = 0, length = 262144 } = req.body || {};
+      const scope = fileScope(req.body, baseFile);
+      if (!scope ||
           !Number.isSafeInteger(offset) || offset < 0 ||
           !Number.isSafeInteger(length) || length < 1 || length > 2 * 1024 * 1024 ||
           offset + length > Number.MAX_SAFE_INTEGER) return res.sendStatus(400);
       const args = {
-        workspaceFileScopeId: sessionId,
-        path,
+        ...scope,
         options: { range: { offset, length }, ...(baseFile === undefined ? {} : { baseFile }) }
       };
       const value = await rpcWithBytes('workspaceFiles/readBytes', args, signal);
@@ -571,7 +619,16 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       const connection = connections.get(req.body?.connectionId);
       const pending = connection?.pending.get(req.body?.eventId);
       if (!connection || connection.owner !== ownerOf(req) || !pending) return res.sendStatus(409);
-      if (req.body.engage === true) { clearTimeout(pending.timer); pending.engaged = true; return res.json({ accepted: true }); }
+      if (req.body.engage === true) {
+        if (pending.request?.timeout && !pending.engaged) {
+          const held = await rpcArgs('userQuestions/holdTimeout',
+            { agentId: pending.agentId, id: pending.request.timeout.id }, signal);
+          if (held !== true || connection.pending.get(pending.eventId) !== pending) return res.sendStatus(409);
+        }
+        clearTimeout(pending.timer);
+        pending.engaged = true;
+        return res.json({ accepted: true });
+      }
       let outcome;
       if (req.body.delegate === true) outcome = { kind: 'next' };
       else if (pending.event === 'approval/request') {
@@ -581,6 +638,7 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
         const questions = pending.request.questions;
         const answers = req.body.value?.answers;
         if (!Array.isArray(questions) || !Array.isArray(answers) || answers.length !== questions.length ||
+            answers.some(answer => typeof answer?.id !== 'string') ||
             new Set(answers.map(answer => answer.id)).size !== questions.length ||
             !questions.every(question => {
               const answer = answers.find(item => item.id === question.id);
@@ -589,7 +647,7 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
                 (answer.custom === undefined || (typeof answer.custom === 'string' && answer.custom.length <= ANSWER_CUSTOM_LIMIT)) &&
                 !(question.intent?.kind === 'approval' && (answer.custom || answer.selected.length !== 1));
             })) return res.sendStatus(400);
-        outcome = { kind: 'result', value: { answers } };
+        outcome = { kind: 'result', value: questionAnswer(answers) };
       }
       // One user action, one result. Never repeat a potentially accepted decision.
       clearTimeout(pending.timer);
@@ -683,9 +741,12 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
           if (!name || !version) return res.sendStatus(400);
           const raw = await directRpc('pluginManager/updateBundle',
             { name, version, options: {} }, signal, 120000);
-          const value = normalizePluginChange(raw?.result);
-          if (!value) throw Error('Invalid plugin change response');
-          res.json(value); return;
+          const result = normalizePluginChange(raw?.result);
+          const restore = normalizePluginChange(raw?.restore);
+          if (!result || !['check', 'remove', 'install'].includes(raw.step) ||
+              (raw.restore !== undefined && !restore) || typeof raw.from !== 'string' ||
+              raw.from.length > 160 || raw.to !== version) throw Error('Invalid plugin update response');
+          res.json({ from: raw.from, to: version, step: raw.step, result, ...(restore ? { restore } : {}) }); return;
         }
         case 'automationList': {
           const value = normalizeAutomationCatalog(await directRpc('schedule/catalog', {}, signal, 30000));
@@ -821,13 +882,13 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
           if (req.body.stopActivity !== undefined && (operation !== 'archive' || typeof req.body.stopActivity !== 'boolean')) return res.sendStatus(400);
           res.json(await rpc('workspace/' + ({ archive: 'archiveSession', unarchive: 'unarchiveSession', pin: 'pinSession', unpin: 'unpinSession' }[operation]),
             { sessionId, ...(operation === 'archive' && req.body.stopActivity === true ? { stopActivity: true } : {}) }, signal)); return;
-        case 'modelCatalog': request = {}; break;
+        case 'modelCatalog': res.json(await directRpc('models/catalog', {}, signal)); return;
         case 'answerQuestion':
           if (typeof req.body.callId !== 'string' || !req.body.callId || req.body.callId.length > IDENTIFIER_LIMIT || !Array.isArray(req.body.answer?.answers) ||
-              !req.body.answer.answers.every(answer => typeof answer.id === 'string' && answer.id.length <= IDENTIFIER_LIMIT && Array.isArray(answer.selected) &&
+              !req.body.answer.answers.every(answer => typeof answer?.id === 'string' && answer.id.length <= IDENTIFIER_LIMIT && Array.isArray(answer.selected) &&
                 answer.selected.every(value => typeof value === 'string' && value.length <= IDENTIFIER_LIMIT) &&
                 (answer.custom === undefined || (typeof answer.custom === 'string' && answer.custom.length <= ANSWER_CUSTOM_LIMIT)))) return res.sendStatus(400);
-          request = { sessionId, callId: req.body.callId, answer: req.body.answer }; break;
+          request = { sessionId, callId: req.body.callId, answer: questionAnswer(req.body.answer.answers) }; break;
         case 'attachment': {
           const ref = req.body.attachment;
           if (!ref || typeof ref.attachmentId !== 'string' || !ref.attachmentId ||
@@ -838,7 +899,8 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
         case 'state': request = { sessionId }; break;
         case 'projections': {
           const value = await rpc('projections', { sessionId }, signal);
-          res.json(normalizedProjectionSnapshot(value)); return;
+          // workingDirectoryHost is intentionally excluded from Session list summaries.
+          res.json({ ...normalizedProjectionSnapshot(value), ...sessionFileRoot(value?.values) }); return;
         }
         case 'permissionCatalog': {
           const catalog = normalizePermissionCatalog(
@@ -892,6 +954,8 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
               (req.body.reasoningEffort !== undefined && (typeof req.body.reasoningEffort !== 'string' || req.body.reasoningEffort.length > 64))) return res.sendStatus(400);
           request = { sessionId, provider: req.body.provider, model: req.body.model,
             ...(req.body.reasoningEffort === undefined ? {} : { reasoningEffort: req.body.reasoningEffort }) }; break;
+        case 'resumeQueue':
+          request = { sessionId }; break;
         case 'updateQueue': {
           if (typeof req.body.itemId !== 'string' || !req.body.itemId || req.body.itemId.length > IDENTIFIER_LIMIT ||
               !['edit', 'remove', 'steer'].includes(req.body.kind)) return res.sendStatus(400);
@@ -942,7 +1006,7 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
     const cookie = await credential();
     wss.handleUpgrade(req, socket, head, client => {
       const url = new URL('/api/remote.mux', target); url.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
-      const upstream = new WebSocket(url, { headers: { Cookie: cookie, Origin: target.origin },
+      const upstream = new WebSocket(url, { headers: { Cookie: cookie, Host: socketAuthority.host, Origin: socketAuthority.origin },
         handshakeTimeout: 10000, maxPayload: 64 * 1024 * 1024, followRedirects: false });
       const connectionId = randomUUID();
       const connection = { owner: ownerOf(req), clientId: '', running: false, waiting: false,
@@ -955,6 +1019,7 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       let upstreamAlive = true;
       let upstreamSilentMs = 0;
       const active = { cursor: -1, attemptId: '', nextIndex: 0, revision: 0 };
+      let turnLookup;
       let clientPongAt = Date.now();
       client.on('pong', () => { alive = true; clientPongAt = Date.now(); });
       upstream.on('pong', () => { upstreamAlive = true; });
@@ -1056,7 +1121,6 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
           ['projections', 'observeProjections', { sessionId: id }]
         ]) upstream.send(JSON.stringify({ type: 'open', streamId, endpoint: 'session/' + method, payload: { args: { request } } }));
       });
-      let questionSeq = -1;
       const retired = new Set();
       let controlOpened = false;
       const useControl = stream => {
@@ -1069,21 +1133,26 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
           if (row) publishState({ running: row.running === true });
         }).catch(() => {});
       };
-      const questions = (value, seq) => {
-        if (!Number.isSafeInteger(seq) || seq < questionSeq || client.readyState !== WebSocket.OPEN) return;
-        questionSeq = seq;
-        send({ type: 'questions', questions: Array.isArray(value?.active) ? value.active.filter(item => item.state === 'continued') : [] });
-      };
-      const sessionTitle = value => {
-        const title = normalizeProjectionTitle(value);
-        if (title) send({ type: 'title', title });
+      const acceptProjection = (key, seq, allowEqual = false) => {
+        const previous = connection.projectionSeq.get(key);
+        if (previous !== undefined && (seq < previous || (!allowEqual && seq === previous))) return false;
+        connection.projectionSeq.set(key, seq);
+        return true;
       };
       const publishProjection = (key, value, seq) => {
         const projectionSeq = Number.isSafeInteger(seq) && seq >= 0 ? seq : -1;
-        const previous = connection.projectionSeq.get(key);
-        if (projectionSeq >= 0 && previous !== undefined && projectionSeq <= previous) return;
-        if (projectionSeq >= 0) connection.projectionSeq.set(key, projectionSeq);
-        if (key === 'plan') {
+        if (!acceptProjection(key, projectionSeq)) return;
+        if (key === 'title') {
+          const title = normalizeProjectionTitle(value);
+          if (title) send({ type: 'title', title });
+        } else if (key === 'inbox') {
+          publishState({ queueKnown: true, queue: queueFromInbox(value) });
+        } else if (key === 'userQuestions') {
+          send({ type: 'questions', questions: Array.isArray(value?.active) ? value.active.filter(item => item.state === 'continued') : [] });
+        } else if (key === 'todos') {
+          const todosRaw = normalizeTodosRaw(value);
+          if (todosRaw !== undefined) send({ type: 'todos', todosRaw, projectionSeq });
+        } else if (key === 'plan') {
           const plan = normalizePlanProjection(value);
           if (plan) send({ type: 'plan', plan, projectionSeq });
         } else if (key === 'subagentCatalog') {
@@ -1101,7 +1170,11 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       };
       const publishProjectionValues = (values, seq) => {
         if (!values || typeof values !== 'object' || Array.isArray(values)) return;
+        publishProjection('userQuestions', values.userQuestions, seq);
+        if (Object.hasOwn(values, 'title')) publishProjection('title', values.title, seq);
+        if (Object.hasOwn(values, 'inbox')) publishProjection('inbox', values.inbox, seq);
         publishProjection('plan', values.plan, seq);
+        if (Object.hasOwn(values, 'todos')) publishProjection('todos', values.todos, seq);
         publishProjection('subagentCatalog', values.subagentCatalog, seq);
         if (Object.prototype.hasOwnProperty.call(values, 'subagent')) {
           publishProjection('subagent', values.subagent, seq);
@@ -1113,9 +1186,6 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       };
       const publishProjectionChanges = value => {
         for (const { key, val } of nativeProjectionChanges(value)) {
-          if (key === 'userQuestions') questions(val, value.seq);
-          else if (key === 'title') sessionTitle(val);
-          else if (key === 'inbox') publishState({ queueKnown: true, queue: queueFromInbox(val) });
           publishProjection(key, val, value.seq);
         }
       };
@@ -1127,6 +1197,29 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       upstream.on('message', raw => {
         try {
           const frame = JSON.parse(raw.toString());
+          if (frame.streamId?.startsWith('deadline:')) {
+            // This stream observes a Host-owned expiry. Only waterfall cancellation
+            // ends the card; the observer also ends normally after a hold.
+            const eventId = frame.streamId.slice(9);
+            const pending = connection.pending.get(eventId);
+            if (!pending?.request?.timeout || frame.type !== 'item') return;
+            const remainingMs = frame.value?.remainingMs;
+            if (frame.value?.held === true) pending.engaged = true;
+            else if (!Number.isSafeInteger(remainingMs) || remainingMs < 0 || pending.engaged) return;
+            send({ type: 'interaction', connectionId, eventId, interaction: pending.event,
+              request: pending.request, remainingMs: pending.engaged ? -1 : remainingMs });
+            return;
+          }
+          // A failed claim is terminal too. Retire it before delegating so a
+          // concurrent cancellation, timeout or second terminal cannot repeat it.
+          if ((frame.type === 'end' || frame.type === 'error') && frame.streamId?.startsWith('wait:')) {
+            const eventId = frame.streamId.slice(5);
+            if (connection.pending.has(eventId)) {
+              endInteraction(eventId);
+              rpc('$events/result', { clientId: connection.clientId, eventId, outcome: { kind: 'next' } }).catch(() => client.close(1011));
+            }
+            return;
+          }
           if (frame.type === 'error') {
             if (['state', 'projections'].includes(frame.streamId) && frame.error?.code === 'gateway/invocation-unavailable') { useControl(frame.streamId); return; }
             if (frame.streamId !== 'history') {
@@ -1135,14 +1228,6 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
             }
             const failure = nativeHistoryFailure(frame.error?.code);
             send(failure).finally(() => client.close(failure.retryable ? 1011 : 4404)); return;
-          }
-          if (frame.type === 'end' && frame.streamId?.startsWith('wait:')) {
-            const eventId = frame.streamId.slice(5);
-            if (connection.pending.has(eventId)) {
-              endInteraction(eventId);
-              rpc('$events/result', { clientId: connection.clientId, eventId, outcome: { kind: 'next' } }).catch(() => client.close(1011));
-            }
-            return;
           }
           if (frame.type === 'end') {
             if (frame.streamId === 'history') client.close(1012, 'History ended');
@@ -1155,24 +1240,14 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
             if (value?.type === 'baseline') {
               const baseline = value.value?.projections?.[id];
               if (baseline) {
-                questions(baseline.values?.userQuestions, baseline.asOfSeq ?? -1);
-                sessionTitle(baseline.values?.title);
                 publishProjectionValues(baseline.values, baseline.asOfSeq ?? -1);
-                if (baseline.values?.inbox !== undefined) {
-                  publishState({ queueKnown: true, queue: queueFromInbox(baseline.values.inbox) });
-                }
               }
             } else if (value?.type === 'projection' && value.sessionId === id) {
               publishProjectionChanges(value);
             }
           } else if (frame.streamId === 'projections') {
             if (frame.value?.type === 'ready') rpc('projections', { sessionId: id }).then(value => {
-              questions(value?.values?.userQuestions, value?.asOfSeq ?? -1);
-              sessionTitle(value?.values?.title);
               publishProjectionValues(value?.values, value?.asOfSeq ?? -1);
-              if (value?.values?.inbox !== undefined) {
-                publishState({ queueKnown: true, queue: queueFromInbox(value.values.inbox) });
-              }
             }).catch(() => {});
             else if (frame.value?.type === 'projection') {
               publishProjectionChanges(frame.value);
@@ -1197,7 +1272,7 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
               publishState({ running: value.args[1] === true });
             }
             else if (value.type === 'cancel') {
-              endInteraction(value.eventId);
+              if (connection.pending.has(value.eventId)) endInteraction(value.eventId);
             } else if (value.type === 'waterfall' && connection.clientId) {
               // Delegate other sessions and unrecognised plugin interactions immediately.
               if (value.agentId !== id || !['approval/request', 'user-questions/request'].includes(value.event)) {
@@ -1206,14 +1281,23 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
                 connection.pending.set(value.eventId, value);
                 if (value.request?.wait?.timed === true) {
                   upstream.send(JSON.stringify({ type: 'open', streamId: 'wait:' + value.eventId, endpoint: 'userQuestions/attachWait',
-                    payload: { args: { agent: id, callId: value.request.wait.callId } } }));
-                } else send({ type: 'interaction', connectionId, eventId: value.eventId, interaction: value.event, request: value.request });
+                    payload: { args: { agentId: id, callId: value.request.wait.callId } } }));
+                } else {
+                  send({ type: 'interaction', connectionId, eventId: value.eventId, interaction: value.event, request: value.request });
+                  if (value.event === 'user-questions/request' && value.request?.timeout) {
+                    upstream.send(JSON.stringify({ type: 'open', streamId: 'deadline:' + value.eventId,
+                      endpoint: 'userQuestions/watchTimeout', payload: { args: { agentId: id, id: value.request.timeout.id } } }));
+                  }
+                }
               }
             }
           } else if (frame.streamId === 'state') publishState({
             running: frame.value?.running === true,
             waiting: Array.isArray(frame.value?.pendingInput) && frame.value.pendingInput.length > 0,
-            queueKnown: true,
+            // A passive session can report null (no readable queue). Live state
+            // wins ties with the inbox projection at the same durable cursor.
+            queueKnown: Array.isArray(frame.value?.queue) &&
+              acceptProjection('inbox', Number.isSafeInteger(frame.value.cursor) ? frame.value.cursor : -1, true),
             queue: frame.value?.queue
           });
           else if (frame.streamId === 'history') {
@@ -1222,6 +1306,12 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
               throw new Error('Invalid snapshot frame');
             }
             if (value) {
+              // The lookup belongs to this turn only. Ordinary new records and
+              // assistant retries can advance the cursor within the same turn.
+              if (value.type === 'snapshot' || (value.type === 'event' &&
+                  ['turn/start', 'turn/end'].includes(frame.value.event.type))) {
+                turnLookup?.abort();
+              }
               if (value.type === 'snapshot') {
                 clearTimeout(opening);
                 active.cursor = value.cursor; active.attemptId = value.attemptId || '';
@@ -1242,13 +1332,17 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
                   (!connection.runningKnown || connection.running)) {
                 // Long turns can push turn/start outside the opening window; fetch the
                 // authoritative start so the native running clock survives app opens.
-                rpc('page', { address, throughSeq: value.cursor,
-                  turnWindow: { minMessages: 1, minTurns: 1 }, maxMessages: 400 })
+                const lookup = new AbortController();
+                turnLookup = lookup;
+                rpc('events', { address, throughSeq: value.cursor,
+                  turnWindow: { minMessages: 1, minTurns: 1 }, maxMessages: 400 }, lookup.signal)
                   .then(page => {
+                    if (lookup.signal.aborted || (connection.runningKnown && !connection.running)) return;
                     const startedAt = latestOpenTurnStartedAtFromRecords(page?.records);
                     if (startedAt > 0 && client.readyState === 1) send({ type: 'turn-start', turnStartedAt: startedAt });
                   })
-                  .catch(() => {});
+                  .catch(() => {})
+                  .finally(() => { if (turnLookup === lookup) turnLookup = undefined; });
               }
             } else if (frame.value?.type === 'assistant-stream') {
               // A malformed assistant revision cannot be repaired in-place:
@@ -1266,6 +1360,7 @@ export function createNativeHarness({ upstream, upstreamCookie, publicOrigin, ow
       });
       client.on('message', () => client.close(1008, 'Read-only channel'));
       client.once('close', () => {
+        turnLookup?.abort();
         clearInterval(heartbeat);
         clearInterval(deliveryDrain);
         connections.delete(connectionId);
