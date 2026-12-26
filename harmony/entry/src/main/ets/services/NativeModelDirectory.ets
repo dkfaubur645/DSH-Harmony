@@ -5,8 +5,28 @@ export class NativeCatalogModel { id: string = ''; name: string = ''; reasoning:
 export class NativeModelProvider { id: string = ''; name: string = ''; models: NativeCatalogModel[] = []; }
 export class NativeModelFailure { id: string = ''; name: string = ''; message: string = ''; }
 export class NativeModelCatalog { default: NativeModelSelection = new NativeModelSelection(); groups: NativeModelProvider[] = []; failures: NativeModelFailure[] = []; }
+/** A model row carries no effort. Only the explicit provider-default row passes an empty string. */
+export function nativeModelChoice(current: NativeModelSelection, provider: string, model: NativeCatalogModel,
+  effort?: string): NativeModelSelection | null {
+  if (current.provider === provider && current.model === model.id &&
+    (effort === undefined || effort === (current.reasoningEffort || model.reasoning?.defaultEffort || ''))) return null;
+  const route = new NativeModelSelection();
+  route.provider = provider;
+  route.model = model.id;
+  route.reasoningEffort = effort || '';
+  return route;
+}
+
+export function nativeModelEfforts(provider: string, model?: NativeCatalogModel): NativeModelEffort[] {
+  const reasoning = model?.reasoning;
+  if (!reasoning) return [];
+  if ((provider === 'deepseek-account' || provider === 'deepseek-official') && reasoning.defaultEffort !== 'off') {
+    return reasoning.efforts.filter((item: NativeModelEffort): boolean => item.id !== 'off');
+  }
+  return reasoning.efforts;
+}
 class SelectionProjection { next: NativeModelSelection | null = null; }
-class ProjectionValues { modelSelection: SelectionProjection | null = null; }
+class ProjectionValues { modelSelection: SelectionProjection | null = null; subagent: Object | null = null; }
 class ProjectionReply { values: ProjectionValues = new ProjectionValues(); }
 class SelectionReply { selected: NativeModelSelection = new NativeModelSelection(); }
 export class NativeModelDirectoryState {
@@ -48,7 +68,8 @@ export class NativeModelDirectory {
   private static selectionOf(value: Object | undefined | null): NativeModelSelection | null {
     if (value === undefined || value === null) return null;
     const record = value as Record<string, Object>;
-    if (!record || typeof record['provider'] !== 'string' || typeof record['model'] !== 'string') return null;
+    if (!record || typeof record['provider'] !== 'string' || !(record['provider'] as string).trim() ||
+      typeof record['model'] !== 'string' || !(record['model'] as string).trim()) return null;
     const selection = new NativeModelSelection();
     selection.provider = record['provider'] as string;
     selection.model = record['model'] as string;
@@ -62,6 +83,14 @@ export class NativeModelDirectory {
     if (record['default'] !== undefined && !fallback) return null;
     const catalog = new NativeModelCatalog();
     catalog.default = fallback || new NativeModelSelection();
+    for (const failureRaw of record['failures'] as Object[]) {
+      const failure = failureRaw as Record<string, Object>;
+      if (!failure || typeof failure['id'] !== 'string') continue;
+      const item = new NativeModelFailure();
+      item.id = failure['id'] as string;
+      item.name = typeof failure['name'] === 'string' ? failure['name'] as string : item.id;
+      catalog.failures.push(item);
+    }
     for (const groupRaw of record['groups'] as Object[]) {
       const group = groupRaw as Record<string, Object>;
       if (!group || typeof group['id'] !== 'string' || !Array.isArray(group['models'])) return null;
@@ -105,7 +134,8 @@ export class NativeModelDirectory {
     const projection = JSON.parse(results[1]) as ProjectionReply;
     if (version === state.generation) {
       state.catalog = catalog;
-      state.selected = NativeModelDirectory.selectionOf(projection?.values?.modelSelection?.next as Object) || catalog.default;
+      state.selected = NativeModelDirectory.selectionOf(projection?.values?.modelSelection?.next as Object) ||
+        (projection?.values?.subagent ? new NativeModelSelection() : catalog.default);
       this.changed();
     }
     return state;
@@ -114,7 +144,9 @@ export class NativeModelDirectory {
     const state = this.state(id); const version = ++state.generation;
     const result = JSON.parse(await this.call(JSON.stringify({ operation: 'selectModel', sessionId: id, provider: route.provider,
       model: route.model, reasoningEffort: route.reasoningEffort || undefined }))) as SelectionReply;
-    if (state.generation === version) { state.selected = result.selected; this.changed(); }
+    const selected = NativeModelDirectory.selectionOf(result?.selected);
+    if (!selected) throw Error('模型选择响应无效');
+    if (state.generation === version) { state.selected = selected; this.changed(); }
   }
   reset(): void { this.entries.forEach((state: NativeModelDirectoryState): void => { state.generation++; }); }
   clear(): void { this.entries.clear(); this.pending.clear(); }

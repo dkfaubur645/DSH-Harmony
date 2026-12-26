@@ -101,11 +101,37 @@ $layout = Dump-Layout 'closed-dismissed'
 Assert-IdAbsent $layout 'model-picker'
 $results += @{ scenario = 'MP-03'; dismissedByOutsideTap = $true }
 
+Click (Find-Text $layout 'DeepSeek-V4-Pro' 'clickable' ((Bounds (Find-Id $layout 'composer-input')).Top - 250))
+Start-Sleep -Milliseconds 800
+$efforts = Dump-Layout 'choose-effort'
+Click (Find-Text $efforts 'DeepSeek-V4-Flash' 'clickable')
+Start-Sleep -Milliseconds 700
+$flash = Dump-Layout 'choose-flash-effort'
+Click (Find-Text $flash 'Flash 深入推理' 'clickable')
+Start-Sleep -Milliseconds 800
+$layout = Dump-Layout 'effort-selected'
+Assert-IdAbsent $layout 'model-picker'
+$selectedCaption = 'DeepSeek-V4-Flash · 高'
+$null = Query-Layout $layout @('--find-text-hex', (ConvertTo-Hex $selectedCaption), '--target', 'text', '--exact-text')
+Click (Find-Text $layout $selectedCaption 'clickable' ((Bounds (Find-Id $layout 'composer-input')).Top - 250))
+Start-Sleep -Milliseconds 800
+$reloaded = Dump-Layout 'effort-reloaded'
+$null = Find-Id $reloaded 'model-picker'
+$sheetBottom = (Bounds (Find-Id $reloaded 'model-picker')).Bottom
+$null = Query-Layout $reloaded @('--find-text-hex', (ConvertTo-Hex $selectedCaption), '--target', 'text', '--exact-text', '--maximum-y', "$sheetBottom")
+Capture-Screen 'effort-reloaded'
+Click (Query-Layout $reloaded @('--find-text-hex', (ConvertTo-Hex 'DeepSeek-V4-Flash'), '--target', 'clickable', '--exact-text'))
+Start-Sleep -Milliseconds 800
+$layout = Dump-Layout 'effort-dismissed'
+Assert-IdAbsent $layout 'model-picker'
+$null = Query-Layout $layout @('--find-text-hex', (ConvertTo-Hex $selectedCaption), '--target', 'text', '--exact-text')
+$results += @{ scenario = 'MP-06'; selected = 'high'; reloaded = $true; retainedOnReselect = $true }
+
 Click (Find-Id $layout 'composer-input')
 Start-Sleep -Milliseconds 1500
 $layout = Dump-Layout 'keyboard-before'
 $inputBox = Bounds (Find-Id $layout 'composer-input')
-Click (Find-Text $layout 'DeepSeek-V4-Pro' 'clickable' ($inputBox.Top - 250))
+Click (Find-Text $layout $selectedCaption 'clickable' ($inputBox.Top - 250))
 Start-Sleep -Milliseconds 900
 $layout = Dump-Layout 'keyboard-open'
 $null = Find-Id $layout 'model-picker'
@@ -118,7 +144,7 @@ $results += @{ scenario = 'MP-02'; keyboard = 'open'; pickerTop = $opened.picker
 Start-Sleep -Milliseconds 800
 $layout = Dump-Layout 'sheet-closed'
 Assert-IdAbsent $layout 'model-picker'
-$caption = Find-Text $layout 'DeepSeek-V4-Pro' 'text'
+$caption = Find-Text $layout $selectedCaption 'text'
 $results += @{ scenario = 'MP-04'; closedByBack = $true; caption = [string]$caption.text }
 
 if ((Bounds (Find-Id $layout 'composer-input')).Top -lt 2000) {

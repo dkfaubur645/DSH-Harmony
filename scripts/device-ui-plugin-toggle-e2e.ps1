@@ -109,6 +109,35 @@ $rowBanner = Assert-Banner $detailOff '已关闭'
 Capture-Screen 'detail-off'
 $results += [pscustomobject]@{ scenario = 'detail-row'; theme = 'dark'; bannerHeight = $rowBanner.height; refreshInPlace = $true }
 
+foreach ($case in @(
+  @{
+    state = 'plugins-update-refused'
+    expected = '更新检查未通过'
+  },
+  @{
+    state = 'plugins-update-restored'
+    expected = '更新失败，已恢复旧版本'
+  },
+  @{
+    state = 'plugins-update-restore-failed'
+    expected = '更新失败，旧版本未恢复'
+  }
+)) {
+  $state = $case.state
+  & $mockScript -DevEcoHome $DevEcoHome -Device $Device -OutputDir $OutputDir -Screen 'plugins' -State $state -Theme 'dark' -SkipBuild -SkipInstall | Out-Host
+  Start-Sleep -Milliseconds 1200
+  $first = Dump-Layout "$state-before"
+  $null = Assert-Banner $first $case.expected
+  Click-Node (Find-Id $first 'plugin-update')
+  Start-Sleep -Milliseconds 800
+  $after = Dump-Layout "$state-after"
+  $banner = Assert-Banner $after $case.expected
+  & python $queryScript $after --find-text-hex (ConvertTo-Hex '已更新') --target text --expect-count 0 *> $null
+  if ($LASTEXITCODE -ne 0) { throw "Incorrect success banner in $state" }
+  Capture-Screen "$state-after"
+  $results += [pscustomobject]@{ scenario = $state; theme = 'dark'; bannerHeight = $banner.height; retried = $true }
+}
+
 $manifest = @{ generatedAt = [DateTime]::UtcNow.ToString('o'); result = 'Passed'; variant = 'mock'; hapSha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $hap).Hash; apiVersion = ((& $hdc -t $Device shell 'param get const.ohos.apiversion') -join '').Trim(); scenarios = $results }
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $captureDir 'manifest.json') -Encoding utf8
 Write-Output "Plugin toggle E2E passed: $captureDir"

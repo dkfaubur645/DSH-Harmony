@@ -1,5 +1,6 @@
 import { NativeHarnessClient, NativeHttpError } from '../services/NativeHarnessClient';
 import { NativeAdminClient } from '../services/NativeAdminClient';
+import { StoreShowcaseClient } from '../services/StoreShowcaseClient';
 import {
   NativePluginBundle,
   NativePluginChange,
@@ -13,6 +14,7 @@ import {
   nativePluginDescription,
   nativePluginErrorText,
   nativePluginPhase,
+  nativePluginUpdateSummary,
   nativePluginTitle
 } from '../services/NativeAdminModels';
 import { NativeDesign } from '../services/NativeDesign';
@@ -127,7 +129,7 @@ export struct NativePluginsSurface {
     this.showcaseOpened = true;
     const state = AppStorage.get<string>('storeShowcaseState') || '';
     if (state !== 'plugins-detail' && state !== 'plugins-restart' &&
-      state !== 'plugins-install-failed') return;
+      state !== 'plugins-install-failed' && !state.startsWith('plugins-update-')) return;
     setTimeout((): void => {
       if (!this.mounted) return;
       if (state === 'plugins-install-failed') {
@@ -139,6 +141,11 @@ export struct NativePluginsSurface {
       const installed = this.inventory.bundles.find((bundle: NativePluginBundle): boolean =>
         bundle.installed) || this.inventory.bundles[0];
       if (installed) this.openDetail(installed);
+      if (installed && this.client instanceof StoreShowcaseClient && state.startsWith('plugins-update-')) {
+        this.checkVersions().then((): void => {
+          if (this.mounted && this.selected.name === installed.name) this.updateSelected(this.updateCandidate());
+        });
+      }
       if (state === 'plugins-restart') {
         this.notice = new NativePluginChange();
         this.notice.application = 'restart-required';
@@ -212,11 +219,12 @@ export struct NativePluginsSurface {
     this.setPage('root', -1);
   }
 
-  private applyChange(value: NativePluginChange, key: string, summary: string = ''): void {
+  private applyChange(value: NativePluginChange, key: string, summary: string = '', update: boolean = false): void {
     this.notice = value;
     this.noticeSummary = summary;
     this.noticeVisible = true;
     if (value.application === 'failed' || value.application === 'cancelled') {
+      if (!update) this.noticeSummary = nativePluginApplication(value.application);
       this.actionError = nativePluginErrorText(value.errorCode || value.application) +
         (value.errorDiagnostic ? ' · ' + value.errorDiagnostic : '');
     } else {
@@ -369,10 +377,14 @@ export struct NativePluginsSurface {
     const key = 'update:' + this.selected.name;
     if (!version || this.isBusy(key)) return;
     this.busy = this.busy.concat([key]);
+    this.noticeVisible = false;
+    this.actionError = '';
     try {
       const value = await this.admin.update(this.selected.name, version);
       if (!this.mounted) return;
-      this.applyChange(value, key, '已更新');
+      this.applyChange(value.result, key, nativePluginUpdateSummary(value), true);
+      if (value.step === 'install' && value.result.application !== 'failed' &&
+        value.result.application !== 'cancelled') this.versions = null;
       await this.refresh(true);
     } catch (error) {
       if (this.mounted) {
@@ -501,7 +513,7 @@ export struct NativePluginsSurface {
     if (this.noticeVisible && (this.noticeSummary || this.notice.application)) {
       Row({ space: 6 }) {
         DSHIcon({
-          glyph: this.notice.application === 'failed' ? 'warning-outline' :
+          glyph: this.notice.application === 'failed' || this.notice.application === 'cancelled' ? 'warning-outline' :
             this.notice.application === 'restart-required' ? 'refresh-outline' : 'check-outline',
           glyphSize: NativeDesign.glyphInline,
           color: this.notice.application === 'failed' ? this.danger() :

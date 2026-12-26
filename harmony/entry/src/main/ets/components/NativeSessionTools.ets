@@ -1,6 +1,6 @@
 import { NativeHarnessClient } from '../services/NativeHarnessClient';
 import { nativeToolsParent } from '../services/NativeSessionModel';
-import { NativeCatalogModel, NativeModelProvider, NativeModelEffort, NativeModelSelection, NativeModelDirectoryState } from '../services/NativeModelDirectory';
+import { NativeCatalogModel, NativeModelProvider, NativeModelEffort, nativeModelChoice, nativeModelEfforts, NativeModelDirectoryState } from '../services/NativeModelDirectory';
 import { NativeExperience } from '../services/NativeExperience';
 import { NativeMotion } from '../services/NativeMotion';
 import { DSHIcon } from './DSHIcon';
@@ -58,12 +58,11 @@ export struct NativeSessionTools {
     } catch (_) { if (this.mounted) this.error = '加载失败'; }
     finally { if (this.mounted) this.busy = false; }
   }
-  private async choose(provider: string, model: NativeCatalogModel, effort: string = ''): Promise<void> {
+  private async choose(provider: string, model: NativeCatalogModel, effort?: string): Promise<void> {
     if (this.busy) return;
-    if (provider === this.directory.selected.provider && model.id === this.directory.selected.model &&
-      (effort || model.reasoning?.defaultEffort || '') === (this.directory.selected.reasoningEffort || model.reasoning?.defaultEffort || '')) { this.onClose(); return; }
+    const route = nativeModelChoice(this.directory.selected, provider, model, effort);
+    if (!route) { this.onClose(); return; }
     this.busy = true; this.error = '';
-    const route = new NativeModelSelection(); route.provider = provider; route.model = model.id; route.reasoningEffort = effort;
     try { await this.client.modelDirectory.select(this.sessionId, route); if (this.mounted) this.onClose(); }
     catch (_) { if (this.mounted) this.error = '切换失败'; }
     finally { if (this.mounted) this.busy = false; }
@@ -136,12 +135,12 @@ export struct NativeSessionTools {
               Text(provider.name).fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textTertiary(this.dark)).padding({ left: 8, top: 12, bottom: 4 })
               ForEach(provider.models.filter((model: NativeCatalogModel) => !this.query || (model.name + ' ' + model.id).toLowerCase().includes(this.query.toLowerCase())), (model: NativeCatalogModel) => {
                 this.row(model.name, '', this.directory.selected.provider === provider.id && this.directory.selected.model === model.id, false,
-                  () => { this.choose(provider.id, model, model.reasoning?.defaultEffort || ''); })
+                  () => { this.choose(provider.id, model); })
               }, (model: NativeCatalogModel) => model.id)
             }, (provider: NativeModelProvider) => provider.id)
           } else if (this.page === 'efforts') {
-            if (!this.currentModel()?.reasoning?.defaultEffort) { this.row('提供方默认', '', !this.directory.selected.reasoningEffort, false, () => { const model = this.currentModel(); if (model) this.choose(this.directory.selected.provider, model); }) }
-            ForEach(this.currentModel()?.reasoning?.efforts || [], (effort: NativeModelEffort) => {
+            if (!this.currentModel()?.reasoning?.defaultEffort) { this.row('提供方默认', '', !this.directory.selected.reasoningEffort, false, () => { const model = this.currentModel(); if (model) this.choose(this.directory.selected.provider, model, ''); }) }
+            ForEach(nativeModelEfforts(this.directory.selected.provider, this.currentModel()), (effort: NativeModelEffort) => {
               this.row(effort.name, '', (this.directory.selected.reasoningEffort || this.currentModel()?.reasoning?.defaultEffort) === effort.id, false,
                 () => { const model = this.currentModel(); if (model) this.choose(this.directory.selected.provider, model, effort.id); })
             }, (effort: NativeModelEffort) => effort.id)

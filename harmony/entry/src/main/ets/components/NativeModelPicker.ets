@@ -4,7 +4,8 @@ import {
   NativeModelDirectoryState,
   NativeModelEffort,
   NativeModelProvider,
-  NativeModelSelection
+  nativeModelChoice,
+  nativeModelEfforts
 } from '../services/NativeModelDirectory';
 import { DSHIcon } from './DSHIcon';
 import { NativeExperience } from '../services/NativeExperience';
@@ -58,25 +59,20 @@ export struct NativeModelPicker {
       if (this.mounted) this.loading = false;
     }
   }
-  private async choose(provider: string, model: NativeCatalogModel, effort: string, closeAfter: boolean): Promise<void> {
+  private async choose(provider: string, model: NativeCatalogModel, effort?: string): Promise<void> {
     if (this.busy) return;
-    const selectedEffort = this.directory.selected.reasoningEffort || this.currentModel()?.reasoning?.defaultEffort || '';
-    if (provider === this.directory.selected.provider && model.id === this.directory.selected.model &&
-      (effort || model.reasoning?.defaultEffort || '') === selectedEffort) {
-      if (closeAfter) this.onClose();
+    const route = nativeModelChoice(this.directory.selected, provider, model, effort);
+    if (!route) {
+      this.onClose();
       return;
     }
     this.busy = true;
     this.error = '';
-    const route = new NativeModelSelection();
-    route.provider = provider;
-    route.model = model.id;
-    route.reasoningEffort = effort;
     try {
       await this.client.modelDirectory.select(this.sessionId, route);
       if (this.mounted) {
         this.directory = this.client.modelDirectory.state(this.sessionId);
-        if (closeAfter) this.onClose();
+        if (effort !== undefined || !model.reasoning) this.onClose();
       }
     } catch (_) {
       if (this.mounted) this.error = '切换失败';
@@ -125,24 +121,26 @@ export struct NativeModelPicker {
             ForEach(provider.models, (model: NativeCatalogModel) => {
               this.choice(model.name, model.id === model.name ? '' : model.id,
                 this.directory.selected.provider === provider.id && this.directory.selected.model === model.id, true,
-                () => { this.choose(provider.id, model, model.reasoning?.defaultEffort || '', !model.reasoning); })
+                () => { this.choose(provider.id, model); })
             }, (model: NativeCatalogModel) => provider.id + ':' + model.id)
           }, (provider: NativeModelProvider) => provider.id)
           if (this.currentModel()?.reasoning) {
             Text('推理').fontSize(NativeDesign.fontMicro).fontWeight(FontWeight.Medium).padding({ left: 9, top: 8, bottom: 2 })
               .fontColor(NativeDesign.textTertiary(this.dark))
-            this.choice('默认', '', !this.directory.selected.reasoningEffort, true, () => {
-              const model = this.currentModel();
-              if (model) this.choose(this.directory.selected.provider, model, '', true);
-            })
-            ForEach(this.currentModel()?.reasoning?.efforts || [], (effort: NativeModelEffort) => {
+            if (!this.currentModel()?.reasoning?.defaultEffort) {
+              this.choice('提供方默认', '', !this.directory.selected.reasoningEffort, true, () => {
+                const model = this.currentModel();
+                if (model) this.choose(this.directory.selected.provider, model, '');
+              })
+            }
+            ForEach(nativeModelEfforts(this.directory.selected.provider, this.currentModel()), (effort: NativeModelEffort) => {
               this.choice(effort.name, effort.description,
                 (this.directory.selected.reasoningEffort || this.currentModel()?.reasoning?.defaultEffort) === effort.id,
                 true, () => {
                   const model = this.currentModel();
-                  if (model) this.choose(this.directory.selected.provider, model, effort.id, true);
+                  if (model) this.choose(this.directory.selected.provider, model, effort.id);
                 })
-            }, (effort: NativeModelEffort) => effort.id)
+            }, (effort: NativeModelEffort) => this.directory.selected.provider + ':' + this.directory.selected.model + ':' + effort.id)
           }
           if (this.loading && !this.modelCount()) {
             Row({ space: 8 }) {
@@ -150,7 +148,11 @@ export struct NativeModelPicker {
               Text(this.currentCaption).fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textSecondary(this.dark))
             }.height(NativeDesign.compactRow).padding({ left: 9 })
           }
-          if (!this.loading && !this.modelCount()) {
+          if (!this.loading && this.directory.catalog.failures.length > 0) {
+            Text(this.directory.catalog.failures.length + ' 个提供方加载失败')
+              .fontSize(NativeDesign.fontCaption).padding({ left: 9, top: 5, bottom: 5 })
+              .fontColor(NativeDesign.textTertiary(this.dark))
+          } else if (!this.loading && !this.modelCount()) {
             Text('此服务未提供模型目录').fontSize(NativeDesign.fontSection).padding({ left: 9, top: 10, bottom: 10 })
               .fontColor(NativeDesign.textTertiary(this.dark))
           }
