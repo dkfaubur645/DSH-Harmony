@@ -27,7 +27,7 @@ const normalizedNotificationLevels = value => Object.fromEntries(Object.entries(
 const cookie = req => /(?:^|;\s*)pocket=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
 const SESSION_TTL = 30 * 86400000;
 
-export function createApp({ db, origin, upstream, upstreamCookie = '', mode = 'passkey', allowNoAuth = false, bootstrapSecret, eventSecret, pushConfigured = false, pluginVersion = '', proxySecret, authOrigin = '', hostAuthenticate }) {
+export function createApp({ db, origin, upstream, upstreamCookie = '', upstreamFetch, mode = 'passkey', allowNoAuth = false, bootstrapSecret, eventSecret, pushConfigured = false, pluginVersion = '', proxySecret, authOrigin = '', hostAuthenticate }) {
   const publicURL = new URL(origin);
   const target = new URL(upstream);
   if (!(publicURL.protocol === 'https:' || (mode === 'host' && publicURL.protocol === 'http:')) || publicURL.origin !== origin) throw Error('PUBLIC_ORIGIN must be an HTTPS origin');
@@ -53,7 +53,7 @@ export function createApp({ db, origin, upstream, upstreamCookie = '', mode = 'p
     if (req.pocketUpstreamCookie) proxyUpstreamCookies.set(req.pocketOwner, req.pocketUpstreamCookie);
     return true;
   };
-  const native = createNativeHarness({ upstream: target.origin, upstreamCookie: upstreamCredential, publicOrigin: origin, ownerOf: req => session(req) || 'anonymous', ownerContext: requestOwner });
+  const native = createNativeHarness({ upstream: target.origin, upstreamCookie: upstreamCredential, upstreamFetch, publicOrigin: origin, ownerOf: req => session(req) || 'anonymous', ownerContext: requestOwner });
   const app = express();
   app.disable('x-powered-by');
   const challenges = new Map();
@@ -244,23 +244,26 @@ export function createApp({ db, origin, upstream, upstreamCookie = '', mode = 'p
     if (mode !== 'host') setCookie(res, '', 0);
     res.json({ ok: true });
   });
-  app.get('/pocket/api/overview', requireAuth, (_req, res) => res.json(readOverview(db)));
+  app.get('/pocket/api/overview', requireAuth, (req, res) => res.json(readOverview(db, Date.now(), req.query.monitor === '1')));
   app.post('/pocket/api/events', (req, res) => {
     if (!equal(req.headers.authorization, 'Bearer ' + eventSecret)) return res.sendStatus(401);
     if (!recordEvent(req.body)) return res.sendStatus(400);
     res.json({ ok: true });
   });
   function recordEvent(value) {
-    const { id, sessionId, code, seq, approvalId } = value || {};
+    const { id, sessionId, seq, approvalId } = value || {};
+    const question = value?.code === 'question.open' || value?.code === 'question.closed';
+    const code = question ? (value.code === 'question.open' ? 'permission.required' : 'permission.resolved') : value?.code;
     const title = typeof value?.title === 'string' ? value.title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 160) : '';
     if (!/^[A-Za-z0-9_:.-]{1,240}$/.test(id) || !/^[A-Za-z0-9_-]{1,160}$/.test(sessionId) || !eventCodes.includes(code)) return false;
     if (seq !== undefined && (!Number.isSafeInteger(seq) || seq < 0)) return false;
-    if (seq !== undefined && code.startsWith('permission.') && (typeof approvalId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(approvalId))) return false;
+    if (question && (seq !== undefined || !/^question_[a-f0-9-]{36}$/.test(approvalId))) return false;
+    if ((question || seq !== undefined) && code.startsWith('permission.') && (typeof approvalId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(approvalId))) return false;
     const now = Date.now();
     db.exec('BEGIN IMMEDIATE');
     try {
       const inserted = db.prepare('INSERT OR IGNORE INTO events VALUES (?, ?)').run(id, now);
-      if (inserted.changes && projectEvent(db, { sessionId, code, seq, approvalId, title }, now) && notificationCodes.includes(code)) {
+      if (inserted.changes && projectEvent(db, { sessionId, code, seq, approvalId, title }, now, question) && notificationCodes.includes(code)) {
         const category = code === 'run.completed' ? 'completed' : code === 'run.failed' ? 'failed' : 'approval';
         for (const device of db.prepare(`SELECT d.id,p.notifications FROM devices d LEFT JOIN device_preferences p ON p.device=d.id`).all()) {
           let saved = {};
@@ -268,7 +271,8 @@ export function createApp({ db, origin, upstream, upstreamCookie = '', mode = 'p
           const levels = normalizedNotificationLevels({ ...defaultNotificationLevels, ...saved });
           const level = levels[category];
           if (level === 'off') continue;
-          const payload = JSON.stringify({ version: 1, eventId: id, category, level, sessionId, code, title, occurredAt: now });
+          const payload = JSON.stringify({ version: 1, eventId: id, category, level, sessionId, code, title, occurredAt: now,
+            ...(category === 'approval' && (seq !== undefined || question) ? { approvalId } : {}) });
           db.prepare('INSERT INTO jobs(device,payload,due,expires) VALUES (?,?,?,?)').run(device.id, payload, now, now + 3600000);
         }
       }

@@ -34,16 +34,35 @@ export async function flushJobs(db, send) {
   if (!send) return;
   const now = Date.now();
   db.prepare('DELETE FROM jobs WHERE expires <= ?').run(now);
-  for (const job of db.prepare('SELECT * FROM jobs WHERE due <= ? ORDER BY id LIMIT 20').all(now)) {
-    const device = db.prepare('SELECT token FROM devices WHERE id = ?').get(job.device);
-    if (!device) { db.prepare('DELETE FROM jobs WHERE id = ?').run(job.id); continue; }
+  // A delivery can yield for several seconds. The remaining rows, including
+  // their device preferences, may have changed or been revoked in that time.
+  const current = db.prepare(`SELECT j.*,d.token,p.notifications FROM jobs j
+    LEFT JOIN devices d ON d.id=j.device LEFT JOIN device_preferences p ON p.device=d.id
+    WHERE j.id=? AND j.due<=?`);
+  const remove = db.prepare('DELETE FROM jobs WHERE id=? AND device=? AND payload=?');
+  for (const { id } of db.prepare('SELECT id FROM jobs WHERE due <= ? ORDER BY id LIMIT 20').all(now)) {
+    const job = current.get(id, Date.now());
+    if (!job) continue;
+    const key = [id, job.device, job.payload];
+    if (!job.token || job.expires <= Date.now()) { remove.run(...key); continue; }
     try {
-      await send(device.token, JSON.parse(job.payload), Math.max(1, Math.floor((job.expires - Date.now()) / 1000)));
-      db.prepare('DELETE FROM jobs WHERE id = ?').run(job.id);
+      const { approvalId, ...routing } = JSON.parse(job.payload);
+      const category = routing.category ?? (routing.code === 'permission.required' ? 'approval' :
+        routing.code === 'run.failed' ? 'failed' : 'completed');
+      const level = JSON.parse(job.notifications ?? '{}')[category];
+      if (level === 'off' || level === false || (approvalId &&
+          !db.prepare('SELECT 1 FROM pending_actions WHERE session=? AND approval=?').get(routing.sessionId, approvalId))) {
+        remove.run(...key);
+        continue;
+      }
+      if (['quiet', 'standard', 'prominent'].includes(level)) routing.level = level;
+      await send(job.token, routing, Math.max(1, Math.floor((job.expires - Date.now()) / 1000)));
+      remove.run(...key);
     } catch {
       const attempts = job.attempts + 1;
-      if (attempts >= 8) db.prepare('DELETE FROM jobs WHERE id = ?').run(job.id);
-      else db.prepare('UPDATE jobs SET attempts = ?, due = ? WHERE id = ?').run(attempts, Date.now() + Math.min(300000, 5000 * 2 ** attempts), job.id);
+      if (attempts >= 8) remove.run(...key);
+      else db.prepare('UPDATE jobs SET attempts = ?, due = ? WHERE id=? AND device=? AND payload=?')
+        .run(attempts, Date.now() + Math.min(300000, 5000 * 2 ** attempts), ...key);
     }
   }
 }

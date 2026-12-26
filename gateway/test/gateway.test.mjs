@@ -6,7 +6,7 @@ import { isoCBOR } from '@simplewebauthn/server/helpers';
 import { openStore } from '../src/store.mjs';
 import { createApp } from '../src/app.mjs';
 import { flushJobs } from '../src/push.mjs';
-import { routingEvent, apply } from '../../plugins/pocket-notify/index.mjs';
+import { routingEvent, apply, observeQuestions } from '../../plugins/pocket-notify/index.mjs';
 const origin = 'https://dsh.example.com';
 const secret = 'test-only-secret-'.repeat(3);
 const digest = value => createHash('sha256').update(value).digest();
@@ -288,6 +288,130 @@ test('overview tracks concurrent approvals, ignores late events and requires aut
   await publish(8, 'run.stopped');
   assert.equal((await overview()).running, 0);
   assert.equal((await call('/pocket/api/events', { id: 'bad', sessionId: 'session', code: 'run.started', seq: -1 }, { headers: { authorization: 'Bearer ' + secret } })).status, 400);
+});
+
+test('widget prioritizes waiting and running while background monitoring retains targets outside six rows', async t => {
+  const { db, call, pocket } = await fixture(t, { mode: 'none', allowNoAuth: true });
+  for (let index = 0; index < 15; index++) {
+    pocket.recordEvent({ id: 'task-' + index, sessionId: 'task-' + index, seq: 1,
+      code: index < 8 ? 'run.started' : 'run.completed' });
+    db.prepare('UPDATE task_states SET updated=? WHERE session=?').run(Date.now() - (15 - index) * 1000, 'task-' + index);
+  }
+  pocket.recordEvent({ id: 'approval', sessionId: 'task-1', seq: 2, code: 'permission.required', approvalId: 'confirm' });
+  const read = async (query = '') => (await call('/pocket/api/overview' + query)).json();
+  const widget = await read();
+  assert.equal(widget.waiting, 1);
+  assert.equal(widget.running, 7);
+  assert.deepEqual(widget.tasks.map(task => task.state), ['waiting', 'running', 'running', 'running', 'running', 'running']);
+  assert.ok(!widget.tasks.some(task => task.sessionId === 'task-0'));
+  const target = async () => (await read('?monitor=1')).tasks.find(task => task.sessionId === 'task-0').state;
+  assert.equal(await target(), 'running');
+  pocket.recordEvent({ id: 'ended', sessionId: 'task-0', seq: 2, code: 'run.completed' });
+  assert.equal(await target(), 'completed');
+});
+
+test('delivery rechecks resolved action, device level and expiration after yielding to another send', async t => {
+  const { db, pocket } = await fixture(t);
+  db.prepare('INSERT INTO devices VALUES (?,?,?)').run('device', 'owner', 'token');
+  const publish = (seq, code, approvalId) => pocket.recordEvent({ id: 'event-' + seq, sessionId: 's', seq, code, approvalId });
+  publish(1, 'permission.required', 'first');
+  publish(2, 'permission.required', 'revoked');
+  publish(3, 'permission.required', 'remaining');
+  pocket.recordEvent({ id: 'done', sessionId: 'other', seq: 1, code: 'run.completed' });
+  pocket.recordEvent({ id: 'expired', sessionId: 'last', seq: 1, code: 'run.failed' });
+  const delivered = [];
+  await flushJobs(db, async (_, payload) => {
+    assert.equal(payload.approvalId, undefined);
+    delivered.push([payload.eventId, payload.level]);
+    if (delivered.length === 1) {
+      await new Promise(resolve => setImmediate(resolve));
+      publish(4, 'permission.resolved', 'revoked');
+      db.prepare('INSERT INTO device_preferences VALUES (?,?)').run('device', JSON.stringify({ completed: 'off', approval: 'quiet' }));
+      db.prepare("UPDATE jobs SET expires=0 WHERE json_extract(payload,'$.eventId')='expired'").run();
+    }
+  });
+  assert.deepEqual(delivered, [['event-1', 'standard'], ['event-3', 'quiet']]);
+  assert.equal(db.prepare('SELECT count(*) n FROM jobs').get().n, 0);
+});
+
+test('blocking questions delegate once and clear reminders on answer, continued projection, abort or disposal', async t => {
+  const { db, pocket, call } = await fixture(t, { mode: 'none', allowNoAuth: true });
+  db.prepare('INSERT INTO devices VALUES (?,?,?)').run('device', 'owner', 'token');
+  const session = { id: 'question-session' };
+  pocket.recordEvent({ id: 'start', sessionId: session.id, code: 'run.started', seq: 8 });
+  let ask, change;
+  const dispose = observeQuestions({
+    on(event, handler, options) {
+      assert.equal(event, 'user-questions/request');
+      assert.deepEqual(options, { global: true, prepend: true });
+      ask = handler;
+    },
+    sessionProjections: { onEventChanged(handler) { change = handler; } }
+  }, event => pocket.recordEvent(event));
+  const waiting = async () => (await (await call('/pocket/api/overview')).json()).waiting;
+  const count = () => db.prepare('SELECT count(*) n FROM jobs').get().n;
+  for (const mode of ['answer', 'continued', 'abort', 'dispose']) {
+    const controller = new AbortController();
+    const request = { agent: { session }, wait: { callId: mode, timed: true }, signal: controller.signal,
+      questions: [{ id: 'do-not-forward-question' }] };
+    const { promise, resolve } = Promise.withResolvers();
+    let invoked = 0;
+    const pending = ask(request, () => { invoked++; return promise; });
+    assert.equal(invoked, 1);
+    assert.equal(await waiting(), 1);
+    await ask(request, async () => ({}));
+    assert.equal(count(), 1);
+    assert.doesNotMatch(db.prepare('SELECT payload FROM jobs').get().payload, /do-not-forward-question/);
+    if (mode === 'continued') {
+      change(session, [{ key: 'userQuestions', val: { active: [{ callId: mode, state: 'continued' }] } }]);
+      change(session, [{ key: 'userQuestions', val: { active: [], settled: [{ callId: mode }] } }]);
+    }
+    if (mode === 'abort') controller.abort();
+    if (mode === 'dispose') dispose();
+    if (mode !== 'answer') assert.equal(count(), 0);
+    const answer = { answers: [] };
+    resolve(answer);
+    assert.equal(await pending, answer);
+    assert.equal(await waiting(), 0);
+    assert.equal(count(), 0);
+  }
+  pocket.recordEvent({ id: 'end', sessionId: session.id, code: 'run.completed', seq: 9 });
+  assert.equal(db.prepare('SELECT state FROM task_states').get().state, 'completed');
+});
+
+test('unclaimed timed questions stay deliverable until Host closes the foreground wait', async t => {
+  const { db, pocket } = await fixture(t);
+  db.prepare('INSERT INTO devices VALUES (?,?,?)').run('device', 'owner', 'token');
+  const session = { id: 'unclaimed' };
+  let ask, change;
+  const dispose = observeQuestions({
+    on(_, handler) { ask = handler; },
+    sessionProjections: { onEventChanged(handler) { change = handler; } }
+  }, event => pocket.recordEvent(event));
+  const pending = db.prepare('SELECT count(*) n FROM pending_actions');
+  const jobs = db.prepare('SELECT count(*) n FROM jobs');
+  for (const mode of ['untimed', 'provider-error', 'timeout', 'continued', 'dispose']) {
+    const controller = new AbortController();
+    const request = { agent: { session }, signal: controller.signal, wait: { callId: mode, timed: mode !== 'untimed' } };
+    const failure = Object.assign(new Error('no answerer'), {
+      code: mode === 'provider-error' ? 'PROVIDER_ERROR' : 'NO_PROVIDER'
+    });
+    await assert.rejects(ask(request, async () => { throw failure; }), error => error === failure);
+    if (mode !== 'untimed' && mode !== 'provider-error') {
+      assert.equal(pending.get().n, 1);
+      assert.equal(jobs.get().n, 1);
+      if (mode === 'timeout') {
+        const delivered = [];
+        await flushJobs(db, async (_, payload) => delivered.push(payload.category));
+        assert.deepEqual(delivered, ['approval']);
+        controller.abort();
+      } else if (mode === 'continued') {
+        change(session, [{ key: 'userQuestions', val: { active: [{ callId: mode, state: 'continued' }] } }]);
+      } else dispose();
+    }
+    assert.equal(pending.get().n, 0);
+    assert.equal(jobs.get().n, 0);
+  }
 });
 
 test('overview keeps one staleness precedence and out-of-order titles cannot regress', async t => {

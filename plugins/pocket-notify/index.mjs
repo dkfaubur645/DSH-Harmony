@@ -1,5 +1,57 @@
+import { randomUUID } from 'node:crypto';
+
 /** DeepSeek Harness Cordis plugin. No conversation content leaves the host. */
 export const name = 'dsh-pocket-notify';
+export const inject = ['sessionProjections'];
+
+// Observe the Host waterfall without claiming answers. Only a blocking request
+// needs attention. A continued question remains answerable in the transcript.
+export function observeQuestions(ctx, publish) {
+  const active = new Map();
+  const emit = (session, approvalId, code) => {
+    try { publish({ id: approvalId + ':' + code, sessionId: session.id, approvalId, code }, session); }
+    catch { ctx.logger?.warn('Question notification unavailable'); }
+  };
+  const stop = ctx.sessionProjections?.onEventChanged((session, changes) => {
+    const view = changes.find(change => change.key === 'userQuestions')?.val;
+    if (!Array.isArray(view?.active)) return;
+    for (const item of active.values()) {
+      if (item.sessionId === session.id && item.timed &&
+          !view.active.some(q => q.callId === item.callId && q.state === 'open')) item.close();
+    }
+  });
+  ctx.on('user-questions/request', async (request, next) => {
+    const session = request.agent?.session;
+    if (!session || !/^[A-Za-z0-9_-]{1,160}$/.test(session.id) || request.signal?.aborted) return next();
+    const callId = request.wait?.callId;
+    const approvalId = 'question_' + randomUUID();
+    const key = session.id + ':' + (callId ?? request.timeout?.id ?? approvalId);
+    if (active.has(key)) return next();
+    const close = () => {
+      if (active.get(key)?.close !== close) return;
+      active.delete(key);
+      request.signal?.removeEventListener('abort', close);
+      emit(session, approvalId, 'question.closed');
+    };
+    active.set(key, { sessionId: session.id, callId, timed: request.wait?.timed === true, close });
+    request.signal?.addEventListener('abort', close, { once: true });
+    emit(session, approvalId, 'question.open');
+    let awaitingHost = false;
+    try { return await next(); }
+    catch (error) {
+      // askTimed keeps its foreground wait alive after the waterfall runs
+      // out of answerers. Its signal or projection ends that wait.
+      awaitingHost = request.wait?.timed === true && error?.code === 'NO_PROVIDER';
+      throw error;
+    } finally {
+      if (!awaitingHost) close();
+    }
+  }, { global: true, prepend: true });
+  return () => {
+    if (typeof stop === 'function') stop();
+    for (const item of active.values()) item.close();
+  };
+}
 export function routingEvent(session, event) {
   if (!/^[A-Za-z0-9_-]{1,160}$/.test(session.id)) return null;
   if (!Number.isSafeInteger(event.seq) || event.seq < 0) return null;
@@ -55,19 +107,23 @@ export function apply(ctx, config = {}) {
       }
     } finally { draining = false; }
   };
-  ctx.on('session/event', (session, event) => {
-    if (typeof session.inheritedEventCount === 'number' && event.seq < session.inheritedEventCount) return;
-    const value = routingEvent(session, event);
+  const enqueue = value => {
     if (!value || disposed || queue.has(value.id)) return;
     if (queue.size >= 1000) { ctx.logger?.warn('Pocket notification queue full'); return; }
     queue.set(value.id, { event: value, due: Date.now(), expires: Date.now() + 3600000, attempts: 0 });
     // Never wait for the notification service on the agent event path.
     void drain();
+  };
+  const stopQuestions = observeQuestions(ctx, enqueue);
+  ctx.on('session/event', (session, event) => {
+    if (typeof session.inheritedEventCount === 'number' && event.seq < session.inheritedEventCount) return;
+    enqueue(routingEvent(session, event));
   }, { global: true });
   const timer = setInterval(() => { void drain(); }, 1000);
   timer.unref();
   ctx.on('dispose', () => {
     disposed = true; clearInterval(timer);
+    stopQuestions();
     for (const controller of active) controller.abort();
     queue.clear();
   });
