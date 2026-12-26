@@ -9,7 +9,7 @@ import { NativeHarnessClient, NativeHttpError, NativeAttachmentDraft } from '../
 import { NativeFrame, NativeJournalEntry, NativeMessage, NativeSession, NativeSessionModel, NativePendingQuestion,
   NativeWorkspaceItem, NativeWorkspaceSnapshot, NativeWorkspaceRow, NativeImagePreviewRequest,
   NativeFileViewRequest, NativeQueueBlock, NativeQueueFile, NativeQueueItem, nativeWorkspaceRows,
-  nativeToolsParent, nativeWorkspaceDragOrder, nativeBackToBottomAvailable,
+  nativeToolsParent, nativeWorkspaceDragOrder, nativeBackToBottomAvailable, nativeRootSession,
   nativeBackToBottomHasNewContent, nativeProcessStructureChange,
   nativeAssistantProgressKey, nativeAssistantProgressAdvanced,
   nativeDeliveryMismatchResolved, nativeStreamHealthRepairReason, NativeStreamPart,
@@ -47,9 +47,9 @@ import { NativeDesign } from '../services/NativeDesign';
 import { NativeImageLightbox } from './NativeImageLightbox';
 import { NativeSubagentLineage } from './NativeSubagentLineage';
 import {
-  NativePlanProjection, NativeProjectionSequence, NativeSessionAddress, NativeSubagentEntry,
-  NativeSubagentIdentity, NativeSubagentProjectionValues, NativeSubagentTiming,
-  nativePlanTargetActive, nativeSessionAddress, nativeSubagentAddress,
+  NativePlanProjection, NativeSessionProjections, NativeSessionAddress, NativeSubagentEntry,
+  NativeSubagentIdentity, NativeSubagentTiming,
+  nativePlanTargetActive, nativeSessionAddress, nativeSubagentAddress, nativeSubagentTitle,
   nativeSubagentComposerEnabled, nativeSubagentReadOnlyReason, nativeSubagentStackPush
 } from '../services/NativeModeSubagent';
 import { NativeFilePreview } from './NativeFilePreview';
@@ -70,7 +70,7 @@ import {
   NativeTurnChangeReference,
   NativeTurnChangeSummary
 } from '../services/NativeTurnChanges';
-import { nativeFileTarget } from '../services/NativeLinkResolver';
+import { nativeDirectoryOf, nativeFileTarget } from '../services/NativeLinkResolver';
 import {
   NativeTurnChangePill,
   NativeTurnChangesCard
@@ -153,7 +153,7 @@ export struct NativeWorkspace {
   @StorageLink('nativeRefreshRevision') @Watch('reload') private refreshRevision: number = 0;
   @StorageLink('nativeAppActive') @Watch('activityChanged') private active: boolean = true;
   @StorageLink('nativeBackgroundMonitor') @Watch('activityChanged') private backgroundMonitor: boolean = false;
-  @StorageLink('requestedSession') @Watch('openRequested') private requestedSession: string = '';
+  @Link @Watch('openRequested') requestedSession: string;
   @StorageLink('nativeSafeTop') private safeTop: number = 0;
   @StorageLink('nativeSafeBottom') private safeBottom: number = 0;
   @StorageLink('nativeImeVisible') private imeVisible: boolean = false;
@@ -277,9 +277,8 @@ export struct NativeWorkspace {
   private source: NativeListSource<NativeMessage> = new NativeListSource<NativeMessage>();
   private scroller: Scroller = new Scroller();
   private model: NativeSessionModel = new NativeSessionModel();
-  private projectionValues: Map<string, NativeSubagentProjectionValues> =
-    new Map<string, NativeSubagentProjectionValues>();
-  private projectionSeq: NativeProjectionSequence = new NativeProjectionSequence();
+  private projectionValues: Map<string, NativeSessionProjections> =
+    new Map<string, NativeSessionProjections>();
   private transcriptBaseSource: NativeMessage[] | null = null;
   private transcriptBaseRows: NativeMessage[] = [];
   private transcriptBaseRoot: string = '';
@@ -381,6 +380,7 @@ export struct NativeWorkspace {
   private historyPumpRunning: boolean = false;
   private historyRetry: NativeHistoryRetryPolicy = new NativeHistoryRetryPolicy();
   private selectionGeneration: number = 0;
+  private notificationGeneration: number = 0;
   private cacheTimer: number = -1;
   private backToBottomTimer: number = -1;
   private returnToBottomTimer: number = -1;
@@ -469,21 +469,16 @@ export struct NativeWorkspace {
       const request = new NativeFileViewRequest();
       request.kind = parsed.kind;
       request.sessionId = parsed.sessionId;
+      request.hostId = parsed.hostId;
       request.path = parsed.path;
       request.requestId = parsed.requestId;
       request.previewOnly = parsed.previewOnly === true;
-      if (this.fileViewOpen && this.fileView.sessionId === request.sessionId) {
+      if (this.fileViewOpen && this.fileView.sessionId === request.sessionId &&
+        this.browserHost(this.fileView) === this.browserHost(request)) {
         AppStorage.setOrCreate<string>('nativeBrowserPushPayload', JSON.stringify(request));
         AppStorage.setOrCreate<number>('nativeBrowserPushRevision',
           (AppStorage.get<number>('nativeBrowserPushRevision') || 0) + 1);
         return;
-      }
-      if (parsed.kind === 'browser') {
-        this.client.rememberBrowsePath(parsed.sessionId, parsed.path);
-      } else {
-        const clean = parsed.path.replace(/\\/g, '/');
-        const slash = clean.lastIndexOf('/');
-        this.client.rememberBrowsePath(parsed.sessionId, slash >= 0 ? clean.slice(0, slash) : '');
       }
       this.fileView = request;
       this.fileViewOpen = true;
@@ -496,16 +491,24 @@ export struct NativeWorkspace {
     this.navigationChanged();
   }
   private workspaceRootFor(sessionId: string): string {
+    const projectedRoot = this.client.sessionCwd(sessionId);
+    if (projectedRoot) return projectedRoot;
     const session = this.sessions.find((item: NativeSession): boolean => item.id === sessionId);
+    if (session?.fileRoot) return session.fileRoot;
     if (session?.cwd) return session.cwd;
     const workspace = this.workspaces.items.find((item: NativeWorkspaceItem): boolean =>
       item.sessionIds.includes(sessionId));
     return workspace?.path || '';
   }
-  private browserDirectoryForFile(path: string): string {
-    const clean = path.replace(/\\/g, '/').replace(/\/+$/, '');
-    const slash = clean.lastIndexOf('/');
-    return slash > 0 ? clean.slice(0, slash) : '';
+  private browserHost(request: NativeFileViewRequest): string {
+    return request.hostId === undefined ? this.client.fileHost(request.sessionId) : request.hostId;
+  }
+  private browserRoot(request: NativeFileViewRequest): string {
+    if (this.browserHost(request) === this.client.fileHost(request.sessionId)) {
+      const root = this.workspaceRootFor(request.sessionId);
+      if (root) return root;
+    }
+    return request.kind === 'browser' ? request.path : nativeDirectoryOf(request.path);
   }
 
   private sessionsChanged(): void {
@@ -527,33 +530,39 @@ export struct NativeWorkspace {
       next.titleKnown = true; next.origin = item.origin; next.parentSessionId = item.parentSessionId;
       next.agentPreset = item.agentPreset; next.id = item.id; next.title = title;
       next.blank = false; next.cwd = item.cwd; next.agentAvailable = item.agentAvailable;
+      next.fileHostId = item.fileHostId; next.fileRoot = item.fileRoot;
       next.running = item.running;
       next.updatedAt = item.updatedAt; next.projections = item.projections;
+      next.projectionKind = item.projectionKind; next.projectionAsOfSeq = item.projectionAsOfSeq;
       return next;
     });
     if (this.selected === id) this.title = title;
     this.sessionsChanged();
     NativeMetadataCache.save(this.context, this.client.cacheKey(), this.sessions, this.workspaces);
   }
-  private projectionValueFor(id: string): NativeSubagentProjectionValues {
+  private projectionValueFor(id: string): NativeSessionProjections {
     const value = this.projectionValues.get(id);
     if (value) return value;
     if (this.projectionValues.size >= 24 && !this.projectionValues.has(id)) {
-      const oldest = Array.from(this.projectionValues.keys())[0];
-      if (oldest && oldest !== this.selected) this.projectionValues.delete(oldest);
+      const oldest = Array.from(this.projectionValues.keys()).find((key: string) => key !== this.selected);
+      if (oldest !== undefined) this.projectionValues.delete(oldest);
     }
-    const created = new NativeSubagentProjectionValues();
+    const created = new NativeSessionProjections();
     this.projectionValues.set(id, created);
     return created;
   }
   private cloneSubagentCatalog(entries: NativeSubagentEntry[] | null): NativeSubagentEntry[] | null {
     if (entries === null) return null;
+    const runningIds = new Set<string>();
+    this.sessions.forEach((session: NativeSession): void => {
+      if (session.running) runningIds.add(session.id);
+    });
     return entries.map((entry: NativeSubagentEntry): NativeSubagentEntry => {
       const next = new NativeSubagentEntry();
       next.id = entry.id; next.createdAt = entry.createdAt; next.mode = entry.mode;
       next.label = entry.label || '';
-      next.running = this.sessions.find((session: NativeSession): boolean =>
-        session.id === entry.id)?.running === true;
+      next.name = entry.name || '';
+      next.running = runningIds.has(entry.id);
       return next;
     });
   }
@@ -568,39 +577,38 @@ export struct NativeWorkspace {
   }
   private mergeSessionProjection(session: NativeSession): void {
     if (!session.projections) return;
-    const source = session.projections;
-    const target = this.projectionValueFor(session.id);
-    if (source.plan) target.plan = source.plan;
-    if (source.subagentCatalog) target.subagentCatalog = source.subagentCatalog;
-    if (source.subagentKnown) {
-      target.subagentKnown = true;
-      target.subagent = source.subagent;
-    }
-    if (source.subagentTiming) target.subagentTiming = source.subagentTiming;
-    if (source.permissions !== undefined) {
-      target.permissions = nativePermissionSelectionFromValue(source.permissions);
-    }
+    this.projectionValueFor(session.id).merge(session.projections, session.projectionKind,
+      session.projectionAsOfSeq, false);
+  }
+  private applyTodosProjection(id: string, raw: string, seq: number): void {
+    const value = this.projectionValueFor(id);
+    if (!raw || !Number.isSafeInteger(seq) || !value.sequence.accept('todos', seq)) return;
+    value.todosSeq = seq;
+    value.todosRaw = raw;
+    if (this.selected === id) this.refreshTaskPlan();
   }
   private applyModeProjectionFrame(id: string, frame: NativeFrame): void {
     const value = this.projectionValueFor(id);
     if (frame.type === 'plan' && frame.plan &&
-      this.projectionSeq.accept(id + ':plan', frame.projectionSeq)) {
+      value.sequence.accept('plan', frame.projectionSeq)) {
       value.plan = frame.plan;
     } else if (frame.type === 'subagent-catalog' && frame.catalog &&
-      this.projectionSeq.accept(id + ':subagentCatalog', frame.projectionSeq)) {
+      value.sequence.accept('subagentCatalog', frame.projectionSeq)) {
       value.subagentCatalog = frame.catalog;
     } else if (frame.type === 'subagent-identity' &&
-      this.projectionSeq.accept(id + ':subagent', frame.projectionSeq)) {
+      value.sequence.accept('subagent', frame.projectionSeq)) {
       value.subagentKnown = true;
       value.subagent = frame.identity;
     } else if (frame.type === 'subagent-timing' && frame.timing &&
-      this.projectionSeq.accept(id + ':subagentTiming', frame.projectionSeq)) {
+      value.sequence.accept('subagentTiming', frame.projectionSeq)) {
       value.subagentTiming = frame.timing;
-    } else if (frame.type === 'permission' &&
-      this.projectionSeq.accept(id + ':permission', frame.projectionSeq)) {
-      value.permissions = nativePermissionSelectionFromValue(frame.selection);
+    } else if (frame.type === 'permission') {
+      if (value.sequence.accept('permission', frame.projectionSeq)) {
+        value.permissions = nativePermissionSelectionFromValue(frame.selection);
+      }
       if (this.selected === id && this.permissionBusyValue &&
-        value.permissions?.currentValue === this.permissionBusyValue) {
+        value.permissions?.currentValue === this.permissionBusyValue &&
+        frame.selection?.currentValue === this.permissionBusyValue) {
         this.finishPermissionWrite();
       }
     } else {
@@ -609,7 +617,9 @@ export struct NativeWorkspace {
     if (this.selected === id) this.refreshSelectedProjection();
   }
   private hydrateModeProjections(): void {
-    this.sessions.forEach((session: NativeSession): void => { this.mergeSessionProjection(session); });
+    this.sessions.forEach((session: NativeSession): void => {
+      if (session.id === this.selected || this.projectionValues.has(session.id)) this.mergeSessionProjection(session);
+    });
     if (this.selected) this.refreshSelectedProjection();
   }
   private currentSubagentReadOnlyReason(): string {
@@ -858,26 +868,19 @@ export struct NativeWorkspace {
   }
   private async loadSelectedProjections(): Promise<void> {
     const id = this.selected;
+    const selection = this.selectionGeneration;
     if (!id) return;
     try {
       const snapshot = await this.client.projections(id);
-      if (!this.mounted || this.selected !== id) return;
+      if (!this.mounted || this.selected !== id || this.selectionGeneration !== selection) return;
       const value = this.projectionValueFor(id);
-      if (snapshot.values?.plan) value.plan = snapshot.values.plan;
-      if (snapshot.values?.subagentCatalog !== undefined) {
-        value.subagentCatalog = snapshot.values.subagentCatalog;
-      }
-      if (snapshot.values?.subagentKnown === true) {
-        value.subagentKnown = true;
-        value.subagent = snapshot.values.subagent;
-      }
-      if (snapshot.values?.subagentTiming) value.subagentTiming = snapshot.values.subagentTiming;
-      value.permissions = nativePermissionSelectionFromValue(snapshot.values?.permissions || null);
+      if (snapshot.values) value.merge(snapshot.values, snapshot.kind, snapshot.asOfSeq, true);
+      this.refreshTaskPlan();
       this.refreshSelectedProjection();
       this.lineageLoading = false;
       this.lineageError = '';
     } catch (_) {
-      if (this.mounted && this.selected === id) {
+      if (this.mounted && this.selected === id && this.selectionGeneration === selection) {
         this.lineageLoading = false;
         this.lineageError = '无法加载子智能体';
       }
@@ -892,7 +895,7 @@ export struct NativeWorkspace {
     const trail = nativeSubagentStackPush(this.subagentPath, address);
     this.lineageOpen = false;
     this.navigationChanged();
-    this.select(entry.id, address, trail, entry.label || entry.id);
+    this.select(entry.id, address, trail, nativeSubagentTitle(entry));
   }
   private backToParentSession(): void {
     if (!this.subagentPath.length) return;
@@ -1030,6 +1033,7 @@ export struct NativeWorkspace {
     const cached = NativeMetadataCache.read(this.context, this.client.cacheKey());
     if (cached.sessions.length) {
       this.sessions = cached.sessions;
+      this.sessions.forEach((item: NativeSession): void => { item.projectionKind = 'cached'; });
       this.hydrateModeProjections();
       if (cached.workspaces) this.workspaces = cached.workspaces;
       this.sessionsChanged();
@@ -1040,7 +1044,7 @@ export struct NativeWorkspace {
         NativeMetadataCache.readLastSession(this.context, this.client.cacheKey());
       if (cachedRequested && !this.selected) {
         const available = this.sessions.some((item: NativeSession): boolean =>
-          item.id === cachedRequested && item.blank !== true && item.origin !== 'subagent' &&
+          item.id === cachedRequested && item.blank !== true && nativeRootSession(item) &&
           !this.workspaces.archivedSessionIds.includes(item.id));
         if (available) {
           this.requestedSession = '';
@@ -1062,7 +1066,7 @@ export struct NativeWorkspace {
       workspacesPending.catch(() => {});
       const state = await statePending;
       if (!this.mounted || generation !== this.generation) return;
-      if (!state.authenticated) { this.onLogin(); return; }
+      if (!state.authenticated) { this.generation++; this.onLogin(); return; }
       this.refreshPermissionCatalog().catch((): void => {});
       const value = await sessionsPending;
       const nextWorkspaces = await workspacesPending;
@@ -1084,7 +1088,7 @@ export struct NativeWorkspace {
       if (requested) {
         this.requestedSession = '';
         const available = value.items.some((item: NativeSession): boolean =>
-          item.id === requested && item.blank !== true && item.origin !== 'subagent' &&
+          item.id === requested && item.blank !== true && nativeRootSession(item) &&
           !nextWorkspaces.archivedSessionIds.includes(item.id));
         if (!available) NativeMetadataCache.forgetSession(this.context, this.client.cacheKey());
         if (available && requested === this.selected) {
@@ -1108,21 +1112,26 @@ export struct NativeWorkspace {
       }
       this.maybeOpenComposerShowcase();
     } catch (error) {
-      if (!this.sessions.length) this.handleError(error as Error);
-      if (!(error instanceof NativeHttpError && error.status === 401)) {
-        if (!this.sessions.length) {
-          this.connectionPhase = 'retrying';
-          this.scheduleReconnect('');
-          this.notifyWorkspaceReady(generation);
-        } else {
-          this.connectionPhase = this.selected ? 'syncing' : 'idle';
-          if (!this.selected) this.openDrawer(false);
-          if (!this.selected) {
-            clearTimeout(this.reconnectTimer);
-            this.reconnectTimer = setTimeout((): void => {
-              if (this.mounted && this.active) this.reload();
-            }, 5000);
-          }
+      if (!this.mounted || generation !== this.generation) return;
+      if (error instanceof NativeHttpError && error.status === 401) {
+        // Invalidate the cached workspace's pending ready callback before showing login.
+        this.generation++;
+        this.onLogin();
+        return;
+      }
+      if (!this.sessions.length) {
+        this.handleError(error as Error);
+        this.connectionPhase = 'retrying';
+        this.scheduleReconnect('');
+        this.notifyWorkspaceReady(generation);
+      } else {
+        this.connectionPhase = this.selected ? 'syncing' : 'idle';
+        if (!this.selected) {
+          this.openDrawer(false);
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = setTimeout((): void => {
+            if (this.mounted && this.active) this.reload();
+          }, 5000);
         }
       }
     }
@@ -1224,6 +1233,13 @@ export struct NativeWorkspace {
       this.scheduleFollowHealth(id);
     }, delay);
   }
+  // ForEach retains the card and its draft by event identity. Read the latest
+  // countdown separately so a Host hold does not recreate the input controls.
+  private questionRemaining(frame: NativeFrame): number {
+    return this.interactions.find((item: NativeFrame): boolean =>
+      item.connectionId === frame.connectionId && item.eventId === frame.eventId)?.remainingMs ?? -1;
+  }
+
   private acceptHeartbeat(id: string, frame: NativeFrame): void {
     if (frame.generation) {
       if (!this.followConnectionGeneration) this.followConnectionGeneration = frame.generation;
@@ -1370,7 +1386,7 @@ export struct NativeWorkspace {
     if (this.selected && this.sessions.some((item: NativeSession): boolean => item.id === this.selected)) {
       return this.selected;
     }
-    return this.sessions.find((item: NativeSession): boolean => item.blank !== true)?.id || '';
+    return this.firstAvailableRootSession()?.id || '';
   }
   private openMoreFileBrowser(): void {
     const sessionId = this.moreFileSession();
@@ -2011,7 +2027,7 @@ export struct NativeWorkspace {
       const workspace = this.workspaces.items.find((item: NativeWorkspaceItem) =>
         item.workspaceId === workspaceId);
       const reusable = workspace ? this.sessions.find((item: NativeSession) =>
-        item.blank === true && workspace.sessionIds.includes(item.id) &&
+        item.blank === true && nativeRootSession(item) && workspace.sessionIds.includes(item.id) &&
         !this.workspaces.archivedSessionIds.includes(item.id)) : undefined;
       const id = await this.client.create('', '', workspaceId, reusable?.id || '');
       if (!this.mounted) return;
@@ -2030,16 +2046,22 @@ export struct NativeWorkspace {
     if (!this.mounted || !this.active) return;
     let delay = 60000;
     try {
-      const value = await this.client.request('/pocket/api/overview');
+      const monitor = this.backgroundMonitor && !this.supportsPush;
+      const value = await this.client.request(monitor ? '/pocket/api/overview?monitor=1' : '/pocket/api/overview');
+      let snapshot = value;
       try {
         const overview = JSON.parse(value) as Record<string, Object>;
         const running = Number(overview.running || 0);
         const waiting = Number(overview.waiting || 0);
         if (running + waiting > 0) delay = 30000;
+        if (monitor && Array.isArray(overview.tasks)) {
+          overview.tasks = (overview.tasks as Array<Record<string, Object>>).slice(0, 6);
+          snapshot = JSON.stringify(overview);
+        }
       } catch (_) {}
       if (this.mounted && this.active) {
         this.rememberBackgroundStates(value);
-        await this.onSnapshot(value);
+        await this.onSnapshot(snapshot);
       }
     } catch (_) {}
     finally {
@@ -2060,6 +2082,7 @@ export struct NativeWorkspace {
       const data = JSON.parse(raw) as Record<string, Object>;
       const tasks = data.tasks as Array<Record<string, Object>>;
       if (!Array.isArray(tasks)) return;
+      this.backgroundStates.clear();
       for (const task of tasks) {
         if (typeof task.sessionId === 'string' && typeof task.state === 'string') {
           this.backgroundStates.set(task.sessionId, task.state);
@@ -2084,7 +2107,7 @@ export struct NativeWorkspace {
           try { await BackgroundMonitor.start(this.context, known); this.backgroundActive = true; } catch (_) {}
         }
       }
-      const raw = await this.client.request('/pocket/api/overview');
+      const raw = await this.client.request('/pocket/api/overview?monitor=1');
       if (!this.mounted || this.active || !this.backgroundMonitor) return;
       const data = JSON.parse(raw) as Record<string, Object>;
       const tasks = data.tasks as Array<Record<string, Object>>;
@@ -2094,16 +2117,18 @@ export struct NativeWorkspace {
         const id = task.sessionId;
         const state = task.state;
         const previous = this.backgroundStates.get(id) || '';
-        if (previous && previous !== state && (state === 'waiting' || state === 'completed' || state === 'failed') &&
-          (previous === 'running' || previous === 'waiting')) {
+        if (previous !== state && (state === 'waiting' ||
+          ((state === 'completed' || state === 'failed') && (previous === 'running' || previous === 'waiting')))) {
           const title = typeof task.title === 'string' ? task.title : '任务';
           await this.onLocalNotification(id, title, state);
         }
         this.backgroundStates.set(id, state);
       }
       const active = tasks.filter((task: Record<string, Object>) => task.state === 'running' || task.state === 'waiting');
-      if (!active.length) { this.stopBackground(); return; }
-      if (!this.backgroundActive) {
+      if (!active.length && Number(data.running || 0) + Number(data.waiting || 0) === 0) {
+        this.stopBackground(); return;
+      }
+      if (!this.backgroundActive && active.length > 0) {
         const first = active[0].sessionId as string;
         await BackgroundMonitor.start(this.context, first);
         this.backgroundActive = true;
@@ -2130,29 +2155,30 @@ export struct NativeWorkspace {
   }
   private firstAvailableRootSession(): NativeSession | null {
     const fallback = this.sessions.find((session: NativeSession): boolean =>
-      session.blank !== true && session.origin !== 'subagent' &&
+      session.blank !== true && nativeRootSession(session) &&
       !this.workspaces.archivedSessionIds.includes(session.id));
     return fallback || null;
   }
   private async openRequestedSession(id: string): Promise<void> {
+    const request = ++this.notificationGeneration;
+    const selection = this.selectionGeneration;
     const valid = (session: NativeSession): boolean =>
-      session.id === id && session.blank !== true && session.origin !== 'subagent' &&
+      session.id === id && session.blank !== true && nativeRootSession(session) &&
       !this.workspaces.archivedSessionIds.includes(id);
     if (!this.sessions.some(valid)) {
       try { await this.refreshSessionList(); } catch (_) {}
     }
-    if (!this.mounted || !this.sessions.some(valid)) {
-      if (this.mounted) {
-        const fallback = this.firstAvailableRootSession();
-        if (fallback) {
-          this.workspaceError = '';
-          this.select(fallback.id);
-        } else {
-          this.workspaceError = '会话不可用';
-          this.openDrawer(false);
-        }
-        this.navigationChanged();
+    if (!this.mounted || request !== this.notificationGeneration || selection !== this.selectionGeneration) return;
+    if (!this.sessions.some(valid)) {
+      const fallback = this.firstAvailableRootSession();
+      if (fallback) {
+        this.workspaceError = '';
+        this.select(fallback.id);
+      } else {
+        this.workspaceError = '会话不可用';
+        this.openDrawer(false);
       }
+      this.navigationChanged();
       return;
     }
     this.select(id);
@@ -2240,7 +2266,7 @@ export struct NativeWorkspace {
     clearTimeout(this.returnToBottomTimer);
     this.backToBottomVisible = false; this.backToBottomNew = false;
     this.returningToBottom = false;
-    if (this.model.messages.length) {
+    if (this.model.messages.length || this.model.hasOpeningSnapshot()) {
       this.paint();
       this.follow();
     } else {
@@ -2249,9 +2275,13 @@ export struct NativeWorkspace {
     this.client.modelDirectory.load(id).catch(() => {});
   }
   private async restoreAndFollow(id: string, selection: number): Promise<void> {
+    const epoch = this.recovery.generation();
     try {
       const cached = await NativeTranscriptCache.loadSession(this.context, this.client.cacheKey(), id);
       if (!this.mounted || selection !== this.selectionGeneration || this.selected !== id) return;
+      // Foreground recovery can open a new socket while the disk read is pending.
+      // Keep the offline fallback only until that socket supplies authoritative data.
+      if (this.model.hasOpeningSnapshot() || (!this.recovery.current(epoch) && this.followStateKnown)) return;
       if (cached !== null && cached.messages.length) {
         this.model.restore(cached);
         this.presentation.reset(this.model.streamText, Date.now());
@@ -2262,20 +2292,24 @@ export struct NativeWorkspace {
         this.paint();
       }
     } catch (_) {}
-    if (this.mounted && selection === this.selectionGeneration && this.selected === id) {
+    if (this.mounted && selection === this.selectionGeneration && this.selected === id &&
+      this.recovery.current(epoch)) {
       this.follow();
     }
   }
   private follow(background: boolean = false): void {
     if (!this.liveAllowed() || !this.selected || this.streamFailure) return;
     const epoch = this.recovery.begin(Date.now());
+    // Approvals belong to one socket. Persistent questions are restored
+    // separately by the new connection's authoritative questions projection.
+    this.interactions = [];
+    this.continued = [];
     this.reconnectInFlight = false;
     clearTimeout(this.reconnectTimer);
     clearTimeout(this.followWatchdogTimer); this.followWatchdogTimer = -1;
     clearTimeout(this.settlementTimer); this.settlementTimer = -1;
     const id = this.selected;
     const address = this.activeAddress;
-    this.projectionSeq.clear();
     this.followActivityAt = Date.now();
     this.assistantProgressAt = 0;
     this.followProgressKey = '';
@@ -2300,6 +2334,7 @@ export struct NativeWorkspace {
       if (frame.type === 'questions') {
         this.continued = frame.questions.map((question: NativePendingQuestion) => {
           const value = new NativeFrame(); value.eventId = 'continued-' + question.callId;
+          value.generation = epoch.toString();
           value.callId = question.callId; value.connectionId = id;
           value.interaction = 'user-questions/request'; value.request.questions = question.questions;
           return value;
@@ -2313,6 +2348,10 @@ export struct NativeWorkspace {
       }
       if (frame.type === 'title') {
         this.applyLiveTitle(id, frame.title);
+        return;
+      }
+      if (frame.type === 'todos') {
+        this.applyTodosProjection(id, frame.todosRaw, frame.projectionSeq);
         return;
       }
       if (frame.type === 'plan' || frame.type === 'subagent-catalog' ||
@@ -2489,7 +2528,7 @@ export struct NativeWorkspace {
       if (item.rpcId) admitted.add(item.rpcId);
     });
     const nextPending = this.pendingQueue.filter((item: NativeQueueItem): boolean =>
-      !item.rpcId || !admitted.has(item.rpcId));
+      !item.rpcId || (!admitted.has(item.rpcId) && !this.model.consumedPrompt(item.rpcId)));
     const changed = this.queueStructureKey(this.queue) !==
       this.queueStructureKey(nextQueue) ||
       this.queueStructureKey(this.pendingQueue) !==
@@ -2876,7 +2915,17 @@ export struct NativeWorkspace {
         this.liveTurnChangesVisible = false;
       });
     }
-    const plan = nativeLatestPlan(rows);
+    this.refreshTaskPlan();
+    this.visibleRows = visible;
+    if (tailOnlyTextUpdate) {
+      this.source.setTail(visible, 2);
+    } else {
+      this.source.set(visible, (row: NativeMessage): string => row.id, nativeMessageEqual);
+    }
+  }
+  private refreshTaskPlan(): void {
+    const projection = this.projectionValues.get(this.selected);
+    const plan = nativeLatestPlan(this.model.messages, projection?.todosRaw || '', projection?.todosSeq ?? -1);
     const planSignature = nativePlanSignature(plan);
     if (planSignature !== this.taskPlanSignature || plan.parsed !== this.taskPlan.parsed) {
       this.taskPlanSignature = planSignature;
@@ -2885,12 +2934,6 @@ export struct NativeWorkspace {
       } else {
         this.taskPlan = plan;
       }
-    }
-    this.visibleRows = visible;
-    if (tailOnlyTextUpdate) {
-      this.source.setTail(visible, 2);
-    } else {
-      this.source.set(visible, (row: NativeMessage): string => row.id, nativeMessageEqual);
     }
   }
   private turnChangeFor(turnKey: string): NativeTurnChangeSummary {
@@ -2939,7 +2982,9 @@ export struct NativeWorkspace {
     this.loading = true;
     try {
       const workspace = this.workspaces.items.find((item: NativeWorkspaceItem) => item.workspaceId === this.newWorkspaceId);
-      const reusable = !this.newPreset && workspace ? this.sessions.find((item: NativeSession) => item.blank === true && workspace.sessionIds.includes(item.id) && !this.workspaces.archivedSessionIds.includes(item.id)) : undefined;
+      const reusable = !this.newPreset && workspace ? this.sessions.find((item: NativeSession) =>
+        item.blank === true && nativeRootSession(item) && workspace.sessionIds.includes(item.id) &&
+        !this.workspaces.archivedSessionIds.includes(item.id)) : undefined;
       const id = await this.client.create(this.newCwd, this.newPreset, this.newWorkspaceId, reusable?.id || '');
       this.workspaceId = this.newWorkspaceId;
       this.newSessionOpen = false;
@@ -2954,16 +2999,17 @@ export struct NativeWorkspace {
         this.uncertain || !this.attachmentsReady() || !this.currentSubagentInputEnabled()) return;
     const id = this.selected; const text = this.draft; const attachmentSnapshot = this.attachments.slice();
     const mode = this.client.hostSettings.chat().busyEnter;
-    const expectQueuedEcho = this.running && mode === 'queue';
-    const requestId = util.generateRandomUUID();
+    const expectQueuedEcho = this.running;
+    const requestId = this.client.promptRequestId(id, text, attachmentSnapshot, this.activeAddress);
     if (!this.running && this.client.hostSettings.chat().collapseTiming === 'next-input') { this.model.collapseThrough = this.model.lastSeq(); this.renderTranscript(); }
     this.sending = true; this.error = '';
     this.client.drafts.set(id, text);
     if (expectQueuedEcho && this.selected === id) {
       NativeMotion.disclosure(this.getUIContext(), (): void => {
-        this.pendingQueue = this.pendingQueue.concat([
-          this.queuedEcho(requestId, text, attachmentSnapshot)
-        ]);
+        const echo = this.queuedEcho(requestId, text, attachmentSnapshot);
+        if (mode === 'steer') echo.placement = 'steering';
+        this.pendingQueue = this.pendingQueue.filter((item: NativeQueueItem): boolean =>
+          item.rpcId !== requestId).concat([echo]);
       });
     }
     try {
@@ -2999,7 +3045,7 @@ export struct NativeWorkspace {
       !this.currentSubagentInputEnabled()) {
       return false;
     }
-    const requestId = util.generateRandomUUID();
+    const requestId = this.client.promptRequestId(id, text, [], this.activeAddress);
     this.sending = true;
     this.error = '';
     try {
@@ -3012,7 +3058,10 @@ export struct NativeWorkspace {
       if (this.selected === id) this.followTail = true;
       return true;
     } catch (error) {
-      if (this.selected === id) this.handleError(error as Error);
+      if (this.selected === id) {
+        this.uncertain = this.client.uncertain.has(id);
+        this.handleError(error as Error);
+      }
       return false;
     } finally {
       this.sending = false;
@@ -3233,6 +3282,7 @@ export struct NativeWorkspace {
     try {
       const page = await this.client.page(id, historyBefore, historyCut, this.activeAddress);
       if (this.selected !== id || this.selectionGeneration !== generation || !this.mounted) return false;
+      if (this.model.historyCut !== historyCut || this.model.historyBefore !== historyBefore) return false;
       const offset = this.transcriptLeadingItems();
       let anchorIndex = Math.max(0, this.firstVisible - offset);
       const anchor = this.visibleRows[anchorIndex]?.id || '';
@@ -4097,11 +4147,13 @@ export struct NativeWorkspace {
         })
 
       ForEach(this.interactions.concat(this.continued), (frame: NativeFrame) => {
-        NativeInteraction({ client: this.client, frame, onDone: (): void => {
-          this.interactions = this.interactions.filter((item: NativeFrame) => item.eventId !== frame.eventId);
-          this.continued = this.continued.filter((item: NativeFrame) => item.eventId !== frame.eventId);
+        NativeInteraction({ client: this.client, frame, countdownMs: this.questionRemaining(frame), onDone: (): void => {
+          this.interactions = this.interactions.filter((item: NativeFrame) =>
+            item.connectionId !== frame.connectionId || item.eventId !== frame.eventId);
+          this.continued = this.continued.filter((item: NativeFrame) =>
+            item.generation !== frame.generation || item.eventId !== frame.eventId);
         } })
-      }, (frame: NativeFrame) => frame.eventId)
+      }, (frame: NativeFrame) => frame.connectionId + ':' + (frame.generation || '') + ':' + frame.eventId)
       if (this.waiting && !this.interactions.length && !this.continued.length) {
           Button('有待处理输入 · 打开完整交互', { type: ButtonType.Normal })
             .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
@@ -4109,10 +4161,16 @@ export struct NativeWorkspace {
           .onClick(this.onCompatibility)
       }
       if (this.uncertain) {
-        Button('发送结果未确认 · 已检查会话，允许再次发送', { type: ButtonType.Normal })
+        Button(this.activeAddress.kind === 'subagent' ? '子会话发送未确认 · 检查后可修改，原文仅核对回执' :
+          '发送结果未确认 · 已检查会话，允许再次发送', { type: ButtonType.Normal })
+          .id('queue-retry-unlock')
           .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCaption)
           .backgroundColor(Color.Transparent).fontColor(this.secondaryText())
-          .onClick(() => { this.client.uncertain.delete(this.selected); this.uncertain = false; })
+          .onClick(() => {
+            this.client.uncertain.delete(this.selected);
+            this.uncertain = false;
+            this.pendingQueue = [];
+          })
       }
       NativeBottomConversationDock({
         horizontalBleed: 12,
@@ -4173,6 +4231,8 @@ export struct NativeWorkspace {
               sessionId: this.selected,
               items: this.queueItems(),
               running: this.running,
+              canResume: !this.waiting && !this.sending && !this.uncertain &&
+                this.connectionPhase === 'live' && this.currentSubagentInputEnabled(),
               onChanged: (): void => {}
             }).transition(NativeMotion.disclosureTransition())
           }
@@ -4453,12 +4513,14 @@ export struct NativeWorkspace {
           } })
       }
       if (this.fileViewOpen) {
-        NativeFileBrowser({ client: this.client, sessionId: this.fileView.sessionId,
-          workspaceRoot: this.workspaceRootFor(this.fileView.sessionId),
-          path: this.fileView.kind === 'browser' ? this.fileView.path : this.browserDirectoryForFile(this.fileView.path),
-          initialPreviewPath: this.fileView.kind === 'file' ? this.fileView.path : '',
-          previewOnly: this.fileView.previewOnly,
-          onClose: (): void => { this.closeFileView(); } })
+        ForEach([this.fileView], (view: NativeFileViewRequest) => {
+          NativeFileBrowser({ client: this.client.forFileHost(view.sessionId, this.browserHost(view)), sessionId: view.sessionId,
+            workspaceRoot: this.browserRoot(view),
+            path: view.kind === 'browser' ? view.path : nativeDirectoryOf(view.path),
+            initialPreviewPath: view.kind === 'file' ? view.path : '',
+            previewOnly: view.previewOnly,
+            onClose: (): void => { this.closeFileView(); } })
+        }, (view: NativeFileViewRequest): string => JSON.stringify([view.sessionId, this.browserHost(view)]))
       }
       if (this.imagePreviewOpen) {
         NativeImageLightbox({ client: this.client, sessionId: this.imagePreview.sessionId,

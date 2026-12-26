@@ -69,8 +69,10 @@ struct Index {
   private launchStartedAt: number = 0;
   private settingsExitTimer: number = -1;
   private launchFinishTimer: number = -1;
+  private launchGeneration: number = 0;
   private exitGestureArmedAt: number = 0;
   @StorageLink('requestedSession') @Watch('openNotification') private requestedSession: string = '';
+  @State private nativeRequestedSession: string = '';
 
   aboutToAppear(): void {
     this.applyKeyboardAvoidMode();
@@ -83,7 +85,7 @@ struct Index {
 
   aboutToDisappear(): void {
     clearTimeout(this.settingsExitTimer);
-    clearTimeout(this.launchFinishTimer);
+    this.cancelLaunchFinish();
   }
 
   private async initialize(): Promise<void> {
@@ -119,6 +121,7 @@ struct Index {
       this.launchPhase = NativeLaunchPhase.hidden;
       this.applyNativeTheme();
       if (AppStorage.get<string>('storeShowcaseScreen') === 'settings') this.openSettings();
+      this.openNotification();
       return;
     }
     const savedMode = this.store.hasSync(UiModePreference.MODE_KEY) ?
@@ -286,8 +289,15 @@ struct Index {
     this.skipOnboarding();
   }
 
-  private finishLaunch(): void {
+  private cancelLaunchFinish(): void {
+    this.launchGeneration++;
     clearTimeout(this.launchFinishTimer);
+    this.launchFinishTimer = -1;
+  }
+
+  private finishLaunch(): void {
+    this.cancelLaunchFinish();
+    const generation = this.launchGeneration;
     this.launchError = '';
     this.setOnboardingSeen(true).catch((): void => {});
     this.launchPhase = NativeLaunchPhase.entering;
@@ -296,6 +306,7 @@ struct Index {
       this.launchOpacity = 0;
     });
     this.launchFinishTimer = setTimeout((): void => {
+      if (generation !== this.launchGeneration || this.launchPhase !== NativeLaunchPhase.entering) return;
       this.launchPhase = NativeLaunchPhase.hidden;
       this.launchOpacity = 0;
       this.applyNativeTheme();
@@ -372,6 +383,7 @@ struct Index {
       // Mount the settings tree while hidden so the first open paints from cache.
       this.settingsCached = true;
       if (this.uiMode === 'native') this.openPocketRoute();
+      if (this.uiMode === 'native' && !this.authSurface) this.openNotification();
       this.applyNativeTheme();
     } catch (error) {
       this.origin = ''; this.ready = false;
@@ -471,6 +483,7 @@ struct Index {
     this.store?.putSync('storeReviewMode', true);
     await this.store?.flush();
     if (this.uiMode === 'native') this.openPocketRoute();
+    if (this.uiMode === 'native') this.openNotification();
     this.applyNativeTheme();
   }
 
@@ -489,8 +502,16 @@ struct Index {
   }
 
   private openNotification(): void {
-    if (this.uiMode === 'native' && !this.authSurface) return;
-    if (!this.ready || !this.requestedSession || !this.allowed(this.controller.getUrl())) return;
+    if (!this.ready || !this.requestedSession) return;
+    if (this.uiMode === 'native') {
+      if (this.authSurface) return;
+      this.connectionManager = false;
+      this.hideSettingsImmediately();
+      this.nativeRequestedSession = this.requestedSession;
+      this.requestedSession = '';
+      return;
+    }
+    if (!this.allowed(this.controller.getUrl())) return;
     // Gateway persists the session hint; it does not invent a Harness SPA route.
     this.controller.loadUrl(this.origin + '/?dshHarmonySession=' + encodeURIComponent(this.requestedSession));
     this.requestedSession = '';
@@ -537,6 +558,7 @@ struct Index {
       this.applyNativeTheme();
       try { this.controller.runJavaScript('window.__pocketSuspendOverview?.()').catch(() => {}); } catch (_) {}
       this.openPocketRoute();
+      this.openNotification();
     }
   }
   private applyKeyboardAvoidMode(): void {
@@ -553,6 +575,7 @@ struct Index {
     if (!shell && AppStorage.get<boolean>('nativeWebThemeKnown') === true) WindowAppearance.applyBars(AppStorage.get<boolean>('nativeWebDark') === true);
   }
   private loginSurface(): void {
+    this.cancelLaunchFinish();
     this.invokeNative('widgetDisconnected', '').catch(() => {});
     AppStorage.setOrCreate<boolean>('nativeAuthSurface', false);
     this.authSurface = false;
@@ -565,6 +588,7 @@ struct Index {
     if (this.uiMode === 'native') {
       this.authSurface = false;
       AppStorage.setOrCreate<boolean>('nativeAuthSurface', false);
+      this.openNotification();
       if (this.launchPhase === NativeLaunchPhase.entering ||
         this.launchPhase === NativeLaunchPhase.hidden) {
         this.launchOpacity = 1;
@@ -637,6 +661,7 @@ struct Index {
     return await this.bridge.performNative(command, value);
   }
   private async resetConnectionState(): Promise<void> {
+    this.cancelLaunchFinish();
     const leavingStoreReview = ProductCapabilities.supportsStoreReview &&
       this.store?.getSync('storeReviewMode', false) === true;
     const retainedAddress = this.origin || this.address;
@@ -671,6 +696,7 @@ struct Index {
       this.nativeThemeMode = AppStorage.get<string>('nativeThemeMode') || 'system';
     }
     this.requestedPocketRoute = ''; this.requestedSession = '';
+    this.nativeRequestedSession = '';
     try { this.store?.putSync('origin', retainedAddress); await this.store?.flush(); } catch (_) {}
     this.onboardingSeen = false;
     this.iterationNoticeSeen = false;
@@ -860,6 +886,7 @@ struct Index {
             this.launchPhase === NativeLaunchPhase.restoring))) {
         if (this.uiMode === 'native' && !this.authSurface) {
           NativeWorkspace({ client: this.nativeClient, context: this.context, supportsPush: PushKitAdapter.supported,
+            requestedSession: $nativeRequestedSession,
             onLogin: (): void => { this.loginSurface(); },
             onSettings: (): void => { this.openSettings(); },
             onSnapshot: async (value: string): Promise<void> => {
