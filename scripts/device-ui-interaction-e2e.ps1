@@ -219,6 +219,37 @@ Invoke-Click $submit
 $questionAfter = Dump-Layout 'question-after'
 $null = Query-Node $questionAfter '界面偏好' 'text' 0
 
+foreach ($action in @('reject', 'allow')) {
+  foreach ($remember in @($false, $true)) {
+    $case = "decision-$action-$remember"
+    if ($remember) {
+      Launch-Fixture -State 'question-approval-timeout' -Theme 'dark'
+    } else {
+      Launch-Fixture -State 'question-approval-held' -Theme 'light'
+    }
+    $layout = Dump-Layout "$case-before"
+    $null = Query-Node-ById $layout 'question-custom-answer' 'text' 0
+    $null = Query-Node-ById $layout 'question-skip' 'text' 0
+    Capture-Screen "$case-before"
+    if ($remember) {
+      $hold = Query-Node-ById $layout 'question-hold'
+      if ($action -eq 'reject') {
+        Invoke-Click $hold
+        $layout = Dump-Layout "$case-paused"
+        $null = Query-Node-ById $layout 'question-hold' 'text' 0
+      }
+      Invoke-Click (Query-Node-ById $layout 'question-remember')
+      $layout = Dump-Layout "$case-remember"
+      Capture-Screen "$case-remember"
+    }
+    $null = Query-Node-ById $layout 'question-hold' 'text' 0
+    Invoke-Click (Query-Node-ById $layout "question-$action")
+    $after = Dump-Layout "$case-after"
+    $null = Query-Node-ById $after 'question-card' 'text' 0
+    Capture-Screen "$case-after"
+  }
+}
+
 $processId = ((& $hdc -t $Device shell "pidof $bundle") -join ' ').Trim()
 if (-not $processId) {
   throw 'The application process exited during interaction E2E.'
@@ -243,6 +274,9 @@ $manifest = [ordered]@{
     questionOptionSelected = $true
     questionSubmittedWithoutNetwork = $true
     questionCardDismissed = $true
+    questionApprovalCountdownHeld = $true
+    questionApprovalRememberToggled = $true
+    questionApprovalAllowRejectDismissed = $true
     processAliveAfterAllFlows = $true
   }
 }

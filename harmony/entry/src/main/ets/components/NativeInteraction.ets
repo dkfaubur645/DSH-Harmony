@@ -1,6 +1,7 @@
 import { NativeHarnessClient } from '../services/NativeHarnessClient';
 import { NativeFrame, NativeQuestion, NativeOption } from '../services/NativeSessionModel';
 import { nativeStructuredText } from '../services/NativeInteractionFormat';
+import { nativeQuestionDecision } from '../services/NativeQuestionDecision';
 import { NativeTextContent } from './NativeTextContent';
 import { DSHIcon } from './DSHIcon';
 import { NativeMotion } from '../services/NativeMotion';
@@ -38,22 +39,34 @@ class QuestionSubmissionPayload {
 export struct NativeInteraction {
   client: NativeHarnessClient = new NativeHarnessClient('');
   @Prop frame: NativeFrame = new NativeFrame();
+  @Prop @Watch('updateCountdown') countdownMs: number = -1;
   onDone: () => void = (): void => {};
   @StorageLink('nativeDark') private dark: boolean = false;
   @State private answers: Answer[] = [];
   @State private index: number = 0;
   @State private remaining: number = -1;
+  @State private remember: boolean = false;
+  @State private holding: boolean = false;
   @State private busy: boolean = false;
   @State private unconfirmed: boolean = false;
   @State private error: string = '';
   private countdown: number = -1;
   private engaged: boolean = false;
 
-  aboutToAppear(): void {
-    this.remaining = this.frame.remainingMs === undefined ? -1 : this.frame.remainingMs;
-    if (this.remaining >= 0) {
-      this.countdown = setInterval(() => { this.remaining = Math.max(0, this.remaining - 1000); }, 1000);
+  private updateCountdown(): void {
+    clearInterval(this.countdown);
+    this.remaining = this.engaged ? -1 : this.countdownMs;
+    if (this.remaining > 0) {
+      const expiresAt = Date.now() + this.remaining;
+      this.countdown = setInterval(() => {
+        this.remaining = Math.max(0, expiresAt - Date.now());
+        if (this.remaining === 0) clearInterval(this.countdown);
+      }, 1000);
     }
+  }
+
+  aboutToAppear(): void {
+    this.updateCountdown();
     this.answers = (this.frame.request.questions || []).map((question: NativeQuestion): Answer => {
       const answer = new Answer();
       answer.id = question.id;
@@ -113,17 +126,19 @@ export struct NativeInteraction {
   }
 
   private engage(): void {
-    if (this.engaged || this.remaining < 0 || this.frame.callId) return;
-    this.engaged = true;
-    clearInterval(this.countdown);
-    this.remaining = -1;
+    if (this.engaged || this.holding || this.remaining < 0 || this.frame.callId) return;
+    this.holding = true;
     this.client.answer(JSON.stringify({
       connectionId: this.frame.connectionId,
       eventId: this.frame.eventId,
       engage: true
-    })).catch((): void => {
-      this.unconfirmed = true;
-      this.error = '请求状态已变化，请刷新';
+    })).then((): void => {
+      this.engaged = true;
+      this.updateCountdown();
+    }).catch((): void => {
+      if (this.remaining >= 0) this.error = '未能暂停倒计时，请及时作答';
+    }).finally((): void => {
+      this.holding = false;
     });
   }
 
@@ -225,6 +240,20 @@ export struct NativeInteraction {
       this.move(missing);
       return;
     }
+    this.submit('');
+  }
+
+  private decide(question: NativeQuestion, allow: boolean): void {
+    if (this.busy || this.unconfirmed) return;
+    const label = nativeQuestionDecision(question, allow, this.remember);
+    if (!label) {
+      this.error = '审批选项已变化，请刷新';
+      return;
+    }
+    const answer = new Answer();
+    answer.id = question.id;
+    answer.selected = [label];
+    this.answers = [answer];
     this.submit('');
   }
 
@@ -372,8 +401,10 @@ export struct NativeInteraction {
           .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
           .fontColor(NativeDesign.accent(this.dark))
         if (this.remaining >= 0) {
-          Text(' · ' + Math.ceil(this.remaining / 1000).toString() + 's').fontSize(NativeDesign.fontCaption)
-            .fontColor(NativeDesign.textTertiary(this.dark))
+          Text('暂停倒计时 · ' + Math.ceil(this.remaining / 1000).toString() + 's').fontSize(NativeDesign.fontCaption)
+            .id('question-hold').fontColor(NativeDesign.accent(this.dark))
+            .enabled(!this.holding && !this.busy && !this.unconfirmed)
+            .onClick((): void => { this.engage(); })
         }
       }.width('100%').height(NativeDesign.compactControl)
         .padding({ left: 12, right: 12, top: 6, bottom: 2 })
@@ -386,7 +417,7 @@ export struct NativeInteraction {
             NativeTextContent({ text: nativeStructuredText(question.detail),
               client: this.client, sessionId: this.frame.connectionId })
           }
-          if ((question.options || []).length) {
+          if (question.intent?.kind !== 'approval' && (question.options || []).length) {
             Column({ space: 2 }) {
               ForEach(question.options, (option: NativeOption, optionIndex: number) => {
                 this.optionRow(question, option, optionIndex)
@@ -427,6 +458,31 @@ export struct NativeInteraction {
         }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 12, right: 12, top: 4, bottom: 12 })
       }.width('100%').constraintSize({ maxHeight: 330 }).scrollBar(BarState.Auto)
         .edgeEffect(EdgeEffect.None)
+      if (question.intent?.kind === 'approval') {
+        Row({ space: 6 }) {
+          if (question.intent.remember) {
+            Row({ space: 4 }) {
+              Checkbox().select(this.remember).hitTestBehavior(HitTestMode.None)
+                .selectedColor(NativeDesign.accentStrong(this.dark))
+              Text('记住决定').fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textSecondary(this.dark))
+            }.id('question-remember').height(NativeDesign.compactHitTarget)
+              .accessibilityText(this.remember ? '已勾选记住决定' : '记住决定')
+              .enabled(!this.busy && !this.unconfirmed)
+              .onClick((): void => { this.engage(); this.remember = !this.remember; })
+          }
+          Blank()
+          Button('拒绝', { type: ButtonType.Normal }).id('question-reject')
+            .fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textPrimary(this.dark))
+            .height(NativeDesign.compactControl).borderRadius(NativeDesign.radiusControl)
+            .backgroundColor(NativeDesign.field(this.dark)).enabled(!this.busy && !this.unconfirmed)
+            .onClick((): void => { this.decide(question, false); })
+          Button('允许', { type: ButtonType.Normal }).id('question-allow')
+            .fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textInverse(this.dark))
+            .height(NativeDesign.compactControl).borderRadius(NativeDesign.radiusControl)
+            .backgroundColor(NativeDesign.accentStrong(this.dark)).enabled(!this.busy && !this.unconfirmed)
+            .onClick((): void => { this.decide(question, true); })
+        }.width('100%').padding({ left: 8, right: 8, top: 4, bottom: 4 })
+      } else {
       Row({ space: 6 }) {
         Button({ type: ButtonType.Normal }) {
           DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact,
@@ -446,20 +502,20 @@ export struct NativeInteraction {
           .accessibilityText('下一题').onClick((): void => { this.move(this.index + 1); })
         Blank()
         Row() {
-          Text(question.intent?.reject || '跳过')
+          Text('跳过')
             .fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textSecondary(this.dark))
         }.height(NativeDesign.compactControl).padding({ left: 10, right: 10 })
           .justifyContent(FlexAlign.Center)
           .id('question-skip')
           .borderRadius(NativeDesign.radiusControl)
           .backgroundColor(NativeDesign.field(this.dark))
-          .accessibilityText(question.intent?.reject || '跳过')
+          .accessibilityText('跳过')
           .enabled(!this.busy && !this.unconfirmed).onClick((): void => { this.skipQuestion(); })
         Row() {
           if (this.busy) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline)
             .color(NativeDesign.textInverse(this.dark))
           else Text(this.index < this.frame.request.questions.length - 1 ?
-            '下一题' : (question.intent?.approve || '提交'))
+            '下一题' : '提交')
             .fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium)
             .fontColor(NativeDesign.textInverse(this.dark))
         }.height(NativeDesign.compactControl).padding({ left: 10, right: 10 })
@@ -468,12 +524,13 @@ export struct NativeInteraction {
           .borderRadius(NativeDesign.radiusControl)
           .backgroundColor(NativeDesign.accentStrong(this.dark))
           .accessibilityText(this.index < this.frame.request.questions.length - 1 ?
-            '下一题' : (question.intent?.approve || '提交'))
+            '下一题' : '提交')
           .enabled(!this.busy && !this.unconfirmed && this.answered(this.answerFor(question.id)))
           .opacity(this.answered(this.answerFor(question.id)) ? 1 : 0.42)
           .onClick((): void => { this.continueQuestions(); })
       }.width('100%').constraintSize({ minHeight: NativeDesign.compactHitTarget })
         .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+      }
     }.width('100%').borderRadius(NativeDesign.radiusGroup).clip(true)
       .id('question-card')
       .backgroundColor(NativeDesign.overlay(this.dark))
