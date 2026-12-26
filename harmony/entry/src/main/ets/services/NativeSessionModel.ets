@@ -46,6 +46,7 @@ export class NativeImagePreviewRequest {
 export class NativeFileViewRequest {
   kind: string = 'file';
   sessionId: string = '';
+  hostId?: string;
   path: string = '';
   requestId: string = '';
   previewOnly: boolean = false;
@@ -63,6 +64,7 @@ export class NativeMessage {
   groupedProcess: boolean = false;
   segments: NativeAssistantSegment[] = [];
   eventType: string = ''; sourceKind: string = ''; sourceForm: string = '';
+  rpcId: string = '';
   turn: number = -1; step: number = -1; time: number = 0;
   callId: string = ''; parentCallId: string = ''; rootCallId: string = ''; toolName: string = '';
   phase: string = ''; failed: boolean = false; outcome: string = ''; error: string = '';
@@ -89,6 +91,8 @@ export class NativeToolUpdate {
   callId: string = ''; name: string = ''; argsDelta: string = ''; arguments: string = ''; replace: boolean = false;
 }
 export class NativeSession {
+  fileHostId?: string;
+  fileRoot?: string;
   titleKnown: boolean = false;
   origin: string = ''; parentSessionId: string = ''; agentPreset: string = '';
   id: string = '';
@@ -99,6 +103,8 @@ export class NativeSession {
   running: boolean = false;
   updatedAt: number = 0;
   projections: NativeSubagentProjectionValues | null = null;
+  projectionKind: string = 'cached';
+  projectionAsOfSeq: number = -1;
 }
 export class NativeWorkspaceItem {
   workspaceId: string = ''; path: string = ''; title: string = ''; sessionIds: string[] = [];
@@ -126,6 +132,10 @@ export function nativeSessionVisible(session: NativeSession, model: NativeSessio
   const title = session.title.trim();
   return title.length > 0 && title !== '新会话';
 }
+export function nativeRootSession(session: NativeSession): boolean {
+  return session.origin !== 'subagent' && session.origin !== 'side';
+}
+
 export function nativeWorkspaceSessions(sessions: NativeSession[], snapshot: NativeWorkspaceSnapshot, workspaceId: string,
   query: string, models: Map<string, NativeSessionModel>, selectedId: string = '',
   recentInteractions: Map<string, number> = new Map<string, number>()): NativeSession[] {
@@ -136,7 +146,7 @@ export function nativeWorkspaceSessions(sessions: NativeSession[], snapshot: Nat
   const names: Map<string, string> = new Map<string, string>();
   snapshot.items.forEach((item: NativeWorkspaceItem): void => { item.sessionIds.forEach((id: string): void => { names.set(id, item.title); }); });
   const search = query.trim().toLowerCase();
-  const rows = sessions.filter((row: NativeSession): boolean => row.origin !== 'subagent' &&
+  const rows = sessions.filter((row: NativeSession): boolean => nativeRootSession(row) &&
     !archived.has(row.id) && !pinned.has(row.id) &&
     (row.id === selectedId || nativeSessionVisible(row, models.get(row.id))) &&
     (!workspace || members.has(row.id)) && (!search || !row.blank && (row.title + ' ' + row.id + ' ' + (names.get(row.id) || '') + ' ' + (row.cwd || '')).toLowerCase().includes(search)));
@@ -184,7 +194,7 @@ export function nativeWorkspaceRows(sessions: NativeSession[], snapshot: NativeW
   const pinned: Set<string> = new Set<string>(snapshot.pinnedSessionIds);
   const search = query.trim().toLowerCase();
   const visible = sessions.filter((session: NativeSession): boolean =>
-    session.origin !== 'subagent' && !archived.has(session.id) &&
+    nativeRootSession(session) && !archived.has(session.id) &&
     (session.id === activeId || nativeSessionVisible(session, models.get(session.id))) &&
     (!search || !session.blank && (session.title + ' ' + session.id + ' ' +
       (workspaceBySession.get(session.id)?.title || '') + ' ' +
@@ -263,7 +273,11 @@ export class NativeSessionList {
   items: NativeSession[] = [];
 }
 export class NativeOption { label: string = ''; description: string = ''; }
-export class NativeIntent { kind: string = ''; approve: string = ''; reject: string = ''; always: string = ''; }
+export class NativeApprovalLabels { approve: string = ''; reject: string = ''; }
+export class NativeIntent {
+  kind: string = ''; approve: string = ''; reject: string = '';
+  remember?: NativeApprovalLabels;
+}
 export class NativeQuestion {
   id: string = ''; header: string = ''; question: string = ''; detail: string = '';
   multiSelect: boolean = false; options: NativeOption[] = []; intent: NativeIntent | null = null;
@@ -326,6 +340,7 @@ export class NativeFrame {
   turnStartedAt: number = 0;
   stateKnown: boolean = false;
   projectionSeq: number = -1;
+  todosRaw: string = '';
   plan: NativePlanProjection | null = null;
   catalog: NativeSubagentEntry[] | null = null;
   identity: NativeSubagentIdentity | null = null;
@@ -333,6 +348,10 @@ export class NativeFrame {
   selection: NativePermissionSelection | null = null;
 }
 export class NativeJournalEntry { seq: number = 0; raw: string = ''; }
+interface NativeJournalIdentity {
+  seq: number;
+  type: string;
+}
 export class NativeCacheFlag {
   key: string = '';
   value: boolean = false;
@@ -371,6 +390,18 @@ export class NativeSessionCacheRecord {
 
 /** One session projection. The workspace persists its record in encrypted RDB. */
 export class NativeSessionModel {
+  // Durable user events can race queue projections in either order.
+  private consumedRequests: Set<string> = new Set<string>();
+  consumedPrompt(id: string): boolean {
+    return !!id && this.consumedRequests.has(id);
+  }
+  private rebuildConsumed(): void {
+    this.consumedRequests.clear();
+    this.messages.forEach((row: NativeMessage): void => {
+      if (row.role === 'user' && row.rpcId) this.consumedRequests.add(row.rpcId);
+    });
+    this.queue = this.queue.filter((row: NativeQueueItem): boolean => !this.consumedPrompt(row.rpcId));
+  }
   readonly journal: Map<number, string> = new Map<number, string>();
   readonly disclosures: Map<string, boolean> = new Map<string, boolean>();
   readonly turnDisclosure: Map<string, boolean> = new Map<string, boolean>();
@@ -470,7 +501,21 @@ export class NativeSessionModel {
     }
   }
 
+  // An assistant/attempt is durable even though it has no transcript row.
+  private hasCommit(seq: number, eventType: string): boolean {
+    const raw = this.journal.get(seq);
+    if (raw) {
+      try {
+        const event = JSON.parse(raw) as NativeJournalIdentity;
+        if (event.type) return event.seq === seq && event.type === eventType;
+      } catch (_) { return false; }
+    }
+    return this.messages.some((item: NativeMessage): boolean =>
+      item.seq === seq && item.role === 'assistant' && item.eventType === eventType);
+  }
+
   settlementPending(): boolean { return this.settlementAttemptId.length > 0; }
+  hasOpeningSnapshot(): boolean { return this.openingSnapshotApplied; }
   activityAttemptId(): string { return this.attemptId; }
   activityRevision(): number { return this.streamRevision; }
   activityNextIndex(): number { return this.nextIndex; }
@@ -556,6 +601,7 @@ export class NativeSessionModel {
     this.running = value.running === true;
     this.waiting = value.waiting === true;
     this.queue = Array.isArray(value.queue) ? value.queue : [];
+    this.rebuildConsumed();
     this.streamText = typeof value.streamText === 'string' ? value.streamText : '';
     this.streamReasoning = typeof value.streamReasoning === 'string' ? value.streamReasoning : '';
     this.attemptId = typeof value.attemptId === 'string' ? value.attemptId : '';
@@ -578,7 +624,7 @@ export class NativeSessionModel {
     });
   }
   private visible(item: NativeMessage): boolean {
-    if (item.role === 'detail') return false;
+    if (item.role === 'detail' && item.eventType !== 'todo/write') return false;
     if (item.role === 'user') {
       if (item.sourceKind && !['user', 'steer', 'client'].includes(item.sourceKind)) return false;
       if (!item.sourceKind && /^(?:current runtime context\.|time sampled while preparing turn|browser time zone for this request:|elapsed since the preceding model-visible message:|current working directory:|current dsh file policy:|<system[-_]reminder>)/i.test((item.text || '').trimStart())) return false;
@@ -618,7 +664,15 @@ export class NativeSessionModel {
       const older = this.messages.filter((item: NativeMessage) => item.seq < boundary &&
         this.visible(item));
       this.messages = older.concat(frame.messages || []).filter((item: NativeMessage) => this.visible(item));
-      if (older.length === 0) { this.hasMore = frame.hasMore === true; this.historyBefore = boundary; }
+      if (frame.queueKnown === true) this.queue = frame.queue || [];
+      this.rebuildConsumed();
+      // After a long disconnect the tail may no longer overlap the cached
+      // journal. Page from the new boundary, keeping cached rows visible.
+      if (older.length === 0 || boundary > this.cursor + 1 ||
+        (this.hasMore && boundary < this.historyBefore)) {
+        this.hasMore = frame.hasMore === true;
+        this.historyBefore = boundary;
+      }
       this.historyCut = frame.cursor;
       this.cursor = frame.cursor;
       this.openingSnapshotApplied = true;
@@ -637,7 +691,8 @@ export class NativeSessionModel {
       this.running = frame.running;
       this.waiting = frame.waiting;
       if (!this.running) this.runningTurnStartedAt = 0;
-      if (frame.queueKnown === true) this.queue = frame.queue || [];
+      if (frame.queueKnown === true) this.queue = (frame.queue || []).filter((row: NativeQueueItem): boolean =>
+        !this.consumedPrompt(row.rpcId));
     } else if (frame.type === 'turn-start') {
       if (Number.isFinite(frame.turnStartedAt) && frame.turnStartedAt > 0) {
         this.runningTurnStartedAt = frame.turnStartedAt;
@@ -648,19 +703,22 @@ export class NativeSessionModel {
         const range = new NativeReplacement(); range.start = frame.replaceStart; range.end = frame.replaceEnd;
         this.remember([range]);
         this.messages = this.messages.filter((item: NativeMessage) => this.visible(item));
+        this.rebuildConsumed();
       }
       if (frame.message && this.visible(frame.message)) {
         this.messages = this.messages.concat([frame.message]);
+        if (frame.message.role === 'user' && frame.message.rpcId) {
+          this.consumedRequests.add(frame.message.rpcId);
+          this.queue = this.queue.filter((row: NativeQueueItem): boolean => !this.consumedPrompt(row.rpcId));
+        }
       }
       if (frame.message?.eventType === 'turn/start' && frame.message.time > 0) {
         this.runningTurnStartedAt = frame.message.time;
       } else if (frame.message?.eventType === 'turn/end') {
         this.runningTurnStartedAt = 0;
       }
-      if (this.settlementAttemptId &&
-          (frame.seq > this.settlementSeq ||
-           (frame.seq === this.settlementSeq &&
-            (!this.settlementEventType || frame.message?.eventType === this.settlementEventType)))) {
+      if (this.settlementAttemptId && frame.seq === this.settlementSeq) {
+        if (!this.hasCommit(frame.seq, this.settlementEventType)) throw new Error('Committed event missing');
         this.settlementAttemptId = ''; this.settlementSeq = -1; this.settlementEventType = '';
         this.streamText = ''; this.streamReasoning = ''; this.streamTools = []; this.streamParts = [];
       }
@@ -705,6 +763,10 @@ export class NativeSessionModel {
           !Number.isSafeInteger(frame.index) || frame.index !== this.nextIndex) {
         throw new Error('Stream gap');
       }
+      if (frame.outcomeKind === 'committed' && frame.committedSeq <= this.cursor &&
+          !this.hasCommit(frame.committedSeq, frame.committedEventType)) {
+        throw new Error('Committed event missing');
+      }
       this.streamRevision = frame.revision;
       this.attemptId = '';
       if (frame.outcomeKind === 'committed') {
@@ -713,11 +775,6 @@ export class NativeSessionModel {
           this.settlementSeq = frame.committedSeq;
           this.settlementEventType = frame.committedEventType;
         } else {
-          const durable = this.messages.some((item: NativeMessage): boolean =>
-            item.seq === frame.committedSeq &&
-            item.role === 'assistant' &&
-            item.eventType === frame.committedEventType);
-          if (!durable) throw new Error('Committed event missing');
           this.settlementAttemptId = '';
           this.settlementSeq = -1;
           this.settlementEventType = '';
@@ -737,7 +794,16 @@ export class NativeSessionModel {
       if (!this.replacements.some((range: NativeReplacement) => entry.seq >= range.start && entry.seq <= range.end) && !this.journal.has(entry.seq)) this.journal.set(entry.seq, entry.raw);
     });
     const existing: Set<number> = new Set<number>(this.messages.map((item: NativeMessage) => item.seq));
-    this.messages = page.messages.filter((item: NativeMessage) => !existing.has(item.seq)).concat(this.messages).filter((item: NativeMessage) => this.visible(item));
+    const additions = page.messages.filter((item: NativeMessage): boolean => {
+      if (existing.has(item.seq)) return false;
+      existing.add(item.seq);
+      return true;
+    });
+    const overlaps = additions.length > 0 && this.messages.length > 0 &&
+      additions[additions.length - 1].seq > this.messages[0].seq;
+    this.messages = additions.concat(this.messages).filter((item: NativeMessage) => this.visible(item));
+    this.rebuildConsumed();
+    if (overlaps) this.messages.sort((left: NativeMessage, right: NativeMessage): number => left.seq - right.seq);
     this.hasMore = page.hasMore;
     this.historyBefore = page.beforeSeq;
   }

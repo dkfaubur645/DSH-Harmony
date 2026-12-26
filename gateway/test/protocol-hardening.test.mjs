@@ -53,6 +53,87 @@ function validSnapshot(overrides = {}) {
   };
 }
 
+test('disconnected snapshot tails resume at their own boundary and merge overlapping history', () => {
+  const { NativeSessionModel } = load('NativeSessionModel');
+  const rows = Array.from({ length: 72 }, (_, seq) => ({ seq, role: 'assistant' }));
+  for (const oldest of [0, 5]) {
+    const cached = new NativeSessionModel();
+    cached.apply({ type: 'snapshot', cursor: 9, beforeSeq: oldest, hasMore: oldest > 0,
+      messages: rows.slice(oldest, 10) });
+    const model = new NativeSessionModel();
+    model.restore(cached.capture());
+    model.apply({ type: 'snapshot', cursor: 71, beforeSeq: 40, hasMore: true,
+      messages: rows.slice(40), replacements: [{ start: 3, end: 6 }] });
+    assert.equal(model.historyBefore, 40);
+    assert.equal(model.historyCut, 71);
+    assert.equal(model.hasMore, true);
+    model.prepend({ messages: rows.slice(20, 40), beforeSeq: 20, hasMore: true });
+    assert.equal(model.messages[0].seq, oldest === 0 ? 0 : 7);
+    model.prepend({ messages: rows.slice(0, 20), beforeSeq: 0, hasMore: false,
+      replacements: [{ start: 8, end: 9 }] });
+    assert.deepEqual(Array.from(model.messages, m => m.seq),
+      rows.map(m => m.seq).filter(seq => seq < 3 || seq === 7 || seq > 9));
+    assert.equal(model.hasMore, false);
+  }
+});
+
+test('non-rendered assistant/attempt settles in both delivery orders, then permits retry and cancellation', () => {
+  const { NativeSessionModel } = load('NativeSessionModel');
+  const event = normalizeFollow({ type: 'event', event: { type: 'assistant/attempt', seq: 5, data: {} } });
+  const end = normalizeFollow({ type: 'assistant-stream', frame: {
+    type: 'end', attemptId: 'a', revision: 3, index: 1,
+    outcome: { kind: 'committed', seq: 5, eventType: 'assistant/attempt' }
+  } });
+  const opening = { type: 'snapshot', cursor: 4, messages: [], revision: 2,
+    text: 'incomplete', attemptId: 'a', nextIndex: 1 };
+  for (const frames of [[event, end], [end, event]]) {
+    const model = new NativeSessionModel();
+    model.apply(opening);
+    model.apply(frames[0]);
+    assert.equal(model.streamText, 'incomplete');
+    model.apply(frames[1]);
+    assert.equal(model.settlementPending(), false);
+    assert.equal(model.streamText, '');
+    assert.equal(model.messages.length, 0);
+    model.apply({ type: 'start', revision: 4, attemptId: 'retry' });
+    model.apply({ type: 'end', revision: 5, attemptId: 'retry', index: 0, outcomeKind: 'abandoned' });
+    assert.equal(model.activityAttemptId(), '');
+  }
+  const invalid = new NativeSessionModel();
+  invalid.apply(opening);
+  invalid.apply(event);
+  assert.throws(() => invalid.apply({ ...end, committedEventType: 'assistant/message' }), /Committed event missing/);
+  assert.equal(invalid.activityAttemptId(), 'a');
+});
+
+test('foreground follow drops background approvals and restores only current questions', () => {
+  const source = readFileSync(new URL('../components/NativeWorkspace.ets', services), 'utf8');
+  const follow = source.slice(source.indexOf('private follow('), source.indexOf('private async reconnect('));
+  const output = ts.transpileModule('class Workspace { ' + follow + ' }\nnew Workspace()', {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 }
+  });
+  const { NativeFrame } = load('NativeSessionModel');
+  const { NativeStreamRecovery } = load('NativeStreamRecovery');
+  const sockets = [];
+  const workspace = Object.assign(vm.runInNewContext(output.outputText, { clearTimeout, NativeFrame }), {
+    mounted: true, selected: 'session', recovery: new NativeStreamRecovery(), projectionSeq: new Map(),
+    liveAllowed: () => true, scheduleFollowHealth() {}, touchFollow() {},
+    client: { async follow(_id, receive) { sockets.push(receive); } }
+  });
+  workspace.follow(true);
+  const request = { type: 'interaction', connectionId: 'background', eventId: 'approve' };
+  sockets[0](request);
+  assert.equal(workspace.interactions.length, 1);
+  workspace.follow(false);
+  sockets[0](request);
+  assert.equal(workspace.interactions.length, 0);
+  sockets[1]({ type: 'questions', questions: [{ callId: 'persistent', questions: [] }] });
+  assert.equal(workspace.continued[0].callId, 'persistent');
+  sockets[1]({ ...request, connectionId: 'current' });
+  sockets[0]({ type: 'interaction-ended', eventId: 'approve' });
+  assert.equal(workspace.interactions[0].connectionId, 'current');
+});
+
 test('protocol normalization rejects malformed snapshots before the reducer', () => {
   assert.equal(normalizeFollow(validSnapshot()).cursor, 4);
   assert.equal(normalizeFollow(validSnapshot({ cursor: -1, records: [] })).cursor, -1);

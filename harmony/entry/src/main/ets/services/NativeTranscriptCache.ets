@@ -62,6 +62,29 @@ export class NativeTranscriptCache {
     return (first >>> 0).toString(16) + ':' + (second >>> 0).toString(16) + ':' + value.length.toString(16);
   }
 
+  private static async migrateLengths(store: relationalStore.RdbStore): Promise<void> {
+    // Older manifests used bytes for the UTF-16 integrity check. Preserve that
+    // check while measuring UTF-8 directly in SQLite without loading large rows.
+    const columns = await store.querySql('SELECT * FROM transcript_manifest LIMIT 0');
+    try {
+      if (columns.columnNames.includes('utf16_units')) return;
+    } finally {
+      columns.close();
+    }
+    store.beginTransaction();
+    try {
+      await store.executeSql('ALTER TABLE transcript_manifest ADD COLUMN utf16_units INTEGER NOT NULL DEFAULT 0');
+      await store.executeSql(`UPDATE transcript_manifest SET utf16_units=bytes,
+        bytes=(SELECT COALESCE(SUM(length(CAST(payload AS BLOB))),0) FROM transcript_chunk c
+          WHERE c.scope_id=transcript_manifest.scope_id AND c.session_id=transcript_manifest.session_id)`);
+      await store.executeSql('UPDATE transcript_cache SET bytes=length(CAST(payload AS BLOB))');
+      store.commit();
+    } catch (error) {
+      store.rollBack();
+      throw error as Error;
+    }
+  }
+
   private static async database(context: common.UIAbilityContext): Promise<relationalStore.RdbStore> {
     if (NativeTranscriptCache.store) return NativeTranscriptCache.store;
     if (NativeTranscriptCache.opening) return NativeTranscriptCache.opening;
@@ -101,6 +124,7 @@ export class NativeTranscriptCache {
         session_id TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       )`);
+      await NativeTranscriptCache.migrateLengths(store);
       NativeTranscriptCache.store = store;
       return store;
     }).finally((): void => { NativeTranscriptCache.opening = null; });
@@ -113,7 +137,11 @@ export class NativeTranscriptCache {
     const scopeId = NativeTranscriptCache.scopeId(scope);
     // Capture synchronously so a queued write persists this exact model state
     // rather than a later streaming mutation of the same model object.
-    const payload = JSON.stringify(model.capture());
+    const record = model.capture();
+    // Selecting another session can race the first disk read. A placeholder
+    // has no authoritative snapshot, unlike a genuinely empty live session.
+    if (!record.openingSnapshotApplied) return Promise.resolve();
+    const payload = JSON.stringify(record);
     const chunks = nativeTranscriptChunks(payload);
     const operation = NativeTranscriptCache.writes.catch((): void => {}).then(async (): Promise<void> => {
       const store = await NativeTranscriptCache.database(context);
@@ -130,10 +158,12 @@ export class NativeTranscriptCache {
             [scopeId, sessionId, index, chunks[index]]);
         }
         await store.executeSql(`INSERT INTO transcript_manifest(
-          scope_id,session_id,chunk_count,updated_at,bytes) VALUES (?,?,?,?,?)
+          scope_id,session_id,chunk_count,updated_at,utf16_units,bytes) VALUES (?,?,?,?,?,
+            (SELECT SUM(length(CAST(payload AS BLOB))) FROM transcript_chunk WHERE scope_id=? AND session_id=?))
           ON CONFLICT(scope_id,session_id) DO UPDATE SET
-          chunk_count=excluded.chunk_count,updated_at=excluded.updated_at,bytes=excluded.bytes`,
-          [scopeId, sessionId, chunks.length, now, payload.length]);
+          chunk_count=excluded.chunk_count,updated_at=excluded.updated_at,
+          utf16_units=excluded.utf16_units,bytes=excluded.bytes`,
+          [scopeId, sessionId, chunks.length, now, payload.length, scopeId, sessionId]);
         store.commit();
       } catch (error) {
         store.rollBack();
@@ -188,20 +218,20 @@ export class NativeTranscriptCache {
       await NativeTranscriptCache.writes.catch((): void => {});
       const store = await NativeTranscriptCache.database(context);
       const manifest = await store.querySql(
-        'SELECT chunk_count,bytes FROM transcript_manifest WHERE scope_id=? AND session_id=? LIMIT 1',
+        'SELECT chunk_count,utf16_units FROM transcript_manifest WHERE scope_id=? AND session_id=? LIMIT 1',
         [scopeId, sessionId]);
       let chunkCount = -1;
-      let expectedBytes = -1;
+      let expectedUnits = -1;
       try {
         if (manifest.goToFirstRow()) {
           chunkCount = manifest.getLong(0);
-          expectedBytes = manifest.getLong(1);
+          expectedUnits = manifest.getLong(1);
         }
       } finally {
         manifest.close();
       }
       if (chunkCount >= 0) {
-        if (chunkCount === 0 || expectedBytes <= 0) return null;
+        if (chunkCount === 0 || expectedUnits <= 0) return null;
         const parts: string[] = [];
         const chunks = await store.querySql(
           'SELECT chunk_index,payload FROM transcript_chunk WHERE scope_id=? AND session_id=? ORDER BY chunk_index ASC',
@@ -220,7 +250,7 @@ export class NativeTranscriptCache {
         }
         if (parts.length !== chunkCount) return null;
         const payload = parts.join('');
-        if (payload.length !== expectedBytes) return null;
+        if (payload.length !== expectedUnits) return null;
         const saved = JSON.parse(payload) as NativeSessionCacheRecord;
         await store.executeSql(
           'UPDATE transcript_manifest SET updated_at=? WHERE scope_id=? AND session_id=?',

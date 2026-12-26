@@ -7,6 +7,7 @@ export class NativeStreamRecovery {
 
   reset(): void { this.epoch++; this.attempts = 0; this.openedAt = 0; this.startedAt = 0; }
   retire(): number { this.epoch++; return this.epoch; }
+  generation(): number { return this.epoch; }
   current(value: number): boolean { return value === this.epoch; }
   begin(now: number): number {
     this.startedAt = now;
