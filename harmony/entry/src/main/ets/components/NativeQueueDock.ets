@@ -26,6 +26,7 @@ export struct NativeQueueDock {
   sessionId: string = '';
   @Prop items: NativeQueueItem[] = [];
   @Prop running: boolean = false;
+  @Prop canResume: boolean = false;
   onChanged: () => void = (): void => {};
   @StorageLink('nativeDark') private dark: boolean = false;
   @State private collapsed: boolean = true;
@@ -67,6 +68,20 @@ export struct NativeQueueDock {
     this.editingId = item.id;
     this.editText = nativeQueueText(item);
     this.error = '';
+  }
+
+  private async resume(): Promise<void> {
+    if (this.busyId || this.running || !this.canResume || this.editingId) return;
+    this.busyId = 'resume';
+    this.error = '';
+    try {
+      await this.client.operation(JSON.stringify({ operation: 'resumeQueue', sessionId: this.sessionId }));
+      this.onChanged();
+    } catch (_) {
+      this.error = '暂时无法继续队列';
+    } finally {
+      this.busyId = '';
+    }
   }
 
   private async act(item: NativeQueueItem, kind: string, text: string = ''): Promise<void> {
@@ -147,7 +162,8 @@ export struct NativeQueueDock {
             NativeDesign.textTertiary(this.dark) })
       }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
         .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
-        .enabled(this.running && !this.busyId).accessibilityText('立即发送排队消息')
+        .id('queue-steer-' + item.id)
+        .enabled(this.running && item.placement === 'queued' && !this.busyId).accessibilityText('立即发送排队消息')
         .onClick((): void => { this.act(item, 'steer'); })
     }
   }
@@ -185,7 +201,9 @@ export struct NativeQueueDock {
         Column({ space: 5 }) {
           if (this.hasAttachments(item)) this.blocks(item)
           Row({ space: 6 }) {
-            if (item.sourceKind === 'tool-jobs') {
+            if (item.placement === 'steering') {
+              Text('等待干预').fontSize(NativeDesign.fontMicro).fontColor(NativeDesign.accent(this.dark))
+            } else if (item.sourceKind === 'tool-jobs') {
               Text('后台任务').fontSize(NativeDesign.fontMicro).fontWeight(FontWeight.Medium)
                 .fontColor(NativeDesign.textTertiary(this.dark))
             }
@@ -211,12 +229,19 @@ export struct NativeQueueDock {
   build() {
     if (this.items.length) {
       Column({ space: 4 }) {
+        if (!this.running && this.canResume && this.items.some((item: NativeQueueItem): boolean => !item.pending)) {
+          Button('继续队列', { type: ButtonType.Normal })
+            .id('queue-resume').height(NativeDesign.compactControl).fontSize(NativeDesign.fontCaption)
+            .fontColor(NativeDesign.accent(this.dark)).backgroundColor(NativeDesign.field(this.dark))
+            .enabled(!this.busyId && !this.editingId).onClick((): void => { this.resume(); })
+        }
         if (this.items.length > 1) {
           Button({ type: ButtonType.Normal }) {
             Row({ space: 6 }) {
               DSHIcon({ glyph: 'queue-outline', glyphSize: NativeDesign.glyphCompact,
                 color: NativeDesign.textTertiary(this.dark) })
-              Text(this.items.length.toString() + ' 条排队消息').fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium)
+              Text(this.items.length.toString() + (this.items.some((item: NativeQueueItem): boolean =>
+                item.placement === 'steering') ? ' 条待处理消息 · 含干预' : ' 条排队消息')).fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium)
                 .fontColor(NativeDesign.textSecondary(this.dark))
               if (this.items.some((item: NativeQueueItem): boolean => item.pending)) {
                 Text('发送中…').fontSize(NativeDesign.fontMicro).fontColor(NativeDesign.accent(this.dark))
@@ -229,14 +254,14 @@ export struct NativeQueueDock {
             }.width('100%')
           }.width('100%').height(NativeDesign.compactControl).padding({ left: 8, right: 8 })
             .backgroundColor(Color.Transparent)
-            .accessibilityText(this.expanded() ? '收起排队消息' : '展开排队消息')
+            .id('queue-expand').accessibilityText(this.expanded() ? '收起排队消息' : '展开排队消息')
             .onClick((): void => { this.toggleCollapsed(); })
         }
         if (this.expanded()) {
           Column({ space: 4 }) {
             ForEach(this.items, (item: NativeQueueItem) => {
               this.row(item)
-            }, (item: NativeQueueItem) => item.id)
+            }, (item: NativeQueueItem) => item.id + ':' + item.placement)
           }.width('100%')
             .animation(NativeMotion.disclosureParam())
             .transition(NativeMotion.disclosureTransition())

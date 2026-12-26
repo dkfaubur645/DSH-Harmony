@@ -3,10 +3,11 @@ import { webview } from '@kit.ArkWeb';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { NativeFrame, NativeSession, NativeSessionList, NativeSessionModel, NativeWorkspaceSnapshot } from './NativeSessionModel';
+import { NativeFrame, NativeQueueItem, NativeSession, NativeSessionList, NativeSessionModel, NativeWorkspaceSnapshot } from './NativeSessionModel';
 import { NativeHostSettings } from './NativeHostSettings';
 import { NativeModelDirectory } from './NativeModelDirectory';
 import { nativeFileWindowMetadata } from './NativeFileWindow';
+import { nativeWorkspacePath } from './NativeLinkResolver';
 import { nativeResolvedWorkspaceTarget, NativeWorkspaceTarget } from './NativeWorkspaceTarget';
 import { NativeProjectionSnapshot, NativeSessionAddress, nativeSessionAddress,
   nativeSessionAddressKey } from './NativeModeSubagent';
@@ -63,7 +64,7 @@ function nativeHarnessRequestAllowed(path: string): boolean {
   if (!path || path.indexOf('#') >= 0 || /[\r\n]/.test(path)) return false;
   const query = path.indexOf('?');
   const base = query >= 0 ? path.substring(0, query) : path;
-  if (query >= 0 && base !== '/pocket/api/native/changes/summary') return false;
+  if (query >= 0 && base !== '/pocket/api/native/changes/summary' && path !== '/pocket/api/overview?monitor=1') return false;
   return nativeHarnessRequestRoutes.includes(base);
 }
 
@@ -135,6 +136,7 @@ export class NativeFileBytes {
   offset: number = 0; eof: boolean = false; length: number = 0; data: Uint8Array = new Uint8Array();
 }
 class NativeFileBytesRequest {
+  hostId?: string;
   sessionId: string;
   path: string;
   offset: number;
@@ -222,6 +224,9 @@ export class NativeHarnessClient {
   private workspaceRead: Promise<NativeWorkspaceSnapshot> | null = null;
   private pageReads: Map<string, Promise<NativeFrame>> = new Map<string, Promise<NativeFrame>>();
   private sessionCwds: Map<string, string> = new Map<string, string>();
+  private sessionFileHosts: Map<string, string> = new Map<string, string>();
+  private fileProjections: Map<string, NativeProjectionSnapshot> = new Map<string, NativeProjectionSnapshot>();
+  private fileHostOverride?: string;
   private browsePaths: Map<string, string> = new Map<string, string>();
   private fileStats: Map<string, Promise<NativeFileStat>> = new Map<string, Promise<NativeFileStat>>();
   private fileLookups: Map<string, Promise<string>> = new Map<string, Promise<string>>();
@@ -229,6 +234,9 @@ export class NativeHarnessClient {
   readonly attachments: Map<string, NativeAttachmentDraft[]> = new Map<string, NativeAttachmentDraft[]>();
   readonly drafts: Map<string, string> = new Map<string, string>();
   readonly uncertain: Set<string> = new Set<string>();
+  // Never persist draft contents or upload receipts. Preserve the original wire
+  // request across explicit retries, even if the busy-enter preference changes.
+  private unresolvedPrompts: Map<string, NativePromptRequest> = new Map<string, NativePromptRequest>();
   /** In-memory only: retain visible chat history across session switches and settings. */
   readonly models: Map<string, NativeSessionModel> = new Map<string, NativeSessionModel>();
   selectedId: string = '';
@@ -301,18 +309,22 @@ export class NativeHarnessClient {
       }
       const response = await task.request(this.origin + path, options);
       if (response.responseCode < 200 || response.responseCode >= 300) throw new NativeHttpError(response.responseCode);
-      // Share only this gateway's device-management session with ArkWeb. The
-      // upstream Harness credential never reaches the native app.
+      // DSH issues an origin-bound, HttpOnly browser session after exchange.
+      // Ignore unrelated cookies and never persist the launch token.
       const headers = response.header as Record<string, Object>;
       const value = headers['set-cookie'] || headers['Set-Cookie'];
       const cookies: string[] = typeof value === 'string' ? [value] : Array.isArray(value) ? value as string[] : [];
+      let saved = false;
       for (const cookie of cookies) {
         if ((path === '/pocket/api/auth/none' && /^pocket=/.test(cookie)) ||
-          (path === '/pocket/api/auth/native' && /^dsh-auth-[A-Za-z0-9_-]+=/.test(cookie))) {
+          (path === '/pocket/api/auth/native' && /^dsh-auth-[A-Za-z0-9_-]+=v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+;/.test(cookie) &&
+            /;\s*HttpOnly(?:;|$)/i.test(cookie) && !/;\s*Domain=/i.test(cookie))) {
           await webview.WebCookieManager.configCookie(this.origin + '/', cookie, false, true);
           await webview.WebCookieManager.saveCookieAsync();
+          saved = true;
         }
       }
+      if (path === '/pocket/api/auth/native' && !saved) throw new NativeHttpError(401);
       return response.result as string;
     } finally { task.destroy(); }
   }
@@ -334,8 +346,10 @@ export class NativeHarnessClient {
       .then((value: string): NativeSessionList => {
         const parsed = JSON.parse(value) as NativeSessionList;
         this.sessionCwds.clear();
+        this.sessionFileHosts.clear();
         parsed.items.forEach((session: NativeSession): void => {
-          if (session.cwd) this.sessionCwds.set(session.id, session.cwd);
+          if (session.fileRoot || session.cwd) this.sessionCwds.set(session.id, session.fileRoot || session.cwd);
+          if (session.fileHostId) this.sessionFileHosts.set(session.id, session.fileHostId);
         });
         return parsed;
       })
@@ -343,7 +357,36 @@ export class NativeHarnessClient {
     this.sessionRead = pending;
     return pending;
   }
-  sessionCwd(id: string): string { return this.sessionCwds.get(id) || ''; }
+  sessionCwd(id: string): string { return this.fileProjections.get(id)?.fileRoot || this.sessionCwds.get(id) || ''; }
+  private projectedHost(id: string): string {
+    const projection = this.fileProjections.get(id);
+    return projection ? projection.fileHostId || '' : this.sessionFileHosts.get(id) || '';
+  }
+  fileHost(id: string): string {
+    return this.fileHostOverride === undefined ? this.projectedHost(id) : this.fileHostOverride;
+  }
+  sessionFileRoot(id: string, hostId: string): string {
+    return hostId === this.projectedHost(id) ? this.sessionCwd(id) : '';
+  }
+  /** Keep simultaneous previews on different execution hosts independent of the active session. */
+  forFileHost(id: string, hostId: string): NativeHarnessClient {
+    if (this.fileHostOverride === hostId || (!hostId && !this.fileHost(id))) return this;
+    const scoped = new NativeHarnessClient(this.origin);
+    scoped.cacheIdentity = this.cacheIdentity;
+    scoped.fileHostOverride = hostId;
+    scoped.sessionCwds = this.sessionCwds;
+    scoped.sessionFileHosts = this.sessionFileHosts;
+    scoped.fileProjections = this.fileProjections;
+    scoped.browsePaths = this.browsePaths;
+    return scoped;
+  }
+  fileCacheSession(id: string): string {
+    const host = this.fileHost(id);
+    return host ? JSON.stringify([id, host]) : id;
+  }
+  private fileRequestPath(id: string, path: string): string {
+    return nativeWorkspacePath(this.sessionFileRoot(id, this.fileHost(id)), path);
+  }
   workspaceRelativePath(sessionId: string, value: string, workspaceRoot: string = ''): string {
     const normalize = (input: string): string => {
       const clean = input.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\/+/, '')
@@ -367,9 +410,9 @@ export class NativeHarnessClient {
     return normalize(path);
   }
   rememberBrowsePath(sessionId: string, path: string): void {
-    if (sessionId) this.browsePaths.set(sessionId, this.workspaceRelativePath(sessionId, path));
+    if (sessionId) this.browsePaths.set(this.fileCacheSession(sessionId), path);
   }
-  lastBrowsePath(sessionId: string): string { return this.browsePaths.get(sessionId) || ''; }
+  lastBrowsePath(sessionId: string): string { return this.browsePaths.get(this.fileCacheSession(sessionId)) || ''; }
   async workspaces(): Promise<NativeWorkspaceSnapshot> {
     if (this.workspaceRead) return this.workspaceRead;
     const pending = this.request('/pocket/api/native/workspaces')
@@ -398,9 +441,18 @@ export class NativeHarnessClient {
     return pending;
   }
   async projections(id: string): Promise<NativeProjectionSnapshot> {
-    return JSON.parse(await this.operation(JSON.stringify({
+    const snapshot = JSON.parse(await this.operation(JSON.stringify({
       operation: 'projections', sessionId: id
     }))) as NativeProjectionSnapshot;
+    const current = this.fileProjections.get(id);
+    if (snapshot.kind === 'sequenced' && snapshot.fileRoot && (!current || current.asOfSeq <= snapshot.asOfSeq)) {
+      const location = new NativeProjectionSnapshot();
+      location.fileRoot = snapshot.fileRoot;
+      location.fileHostId = snapshot.fileHostId;
+      location.asOfSeq = snapshot.asOfSeq;
+      this.fileProjections.set(id, location);
+    }
+    return snapshot;
   }
   async planOff(id: string): Promise<void> {
     await this.operation(JSON.stringify({ operation: 'planOff', sessionId: id }));
@@ -418,14 +470,15 @@ export class NativeHarnessClient {
   }
   async file(id: string, path: string, offset: number = 1, limit: number = 240): Promise<NativeFilePage> {
     return JSON.parse(await this.request('/pocket/api/native/file', http.RequestMethod.POST,
-      JSON.stringify({ sessionId: id, path: path, offset: offset, limit: limit }))) as NativeFilePage;
+      JSON.stringify({ sessionId: id, hostId: this.fileHost(id) || undefined,
+        path: this.fileRequestPath(id, path), offset: offset, limit: limit }))) as NativeFilePage;
   }
   async statFile(id: string, path: string): Promise<NativeFileStat> {
-    const key = id + '\n' + path;
+    const key = this.fileCacheSession(id) + '\n' + this.fileRequestPath(id, path);
     const existing = this.fileStats.get(key);
     if (existing) return existing;
     const pending = this.request('/pocket/api/native/file/stat', http.RequestMethod.POST,
-      JSON.stringify({ sessionId: id, path: path }))
+      JSON.stringify({ sessionId: id, hostId: this.fileHost(id) || undefined, path: this.fileRequestPath(id, path) }))
       .then((value: string): NativeFileStat => JSON.parse(value) as NativeFileStat)
       .finally((): void => { this.fileStats.delete(key); });
     this.fileStats.set(key, pending);
@@ -433,7 +486,8 @@ export class NativeHarnessClient {
   }
   async listFiles(id: string, path: string): Promise<NativeDirectoryListing> {
     const value = JSON.parse(await this.request('/pocket/api/native/file/list', http.RequestMethod.POST,
-      JSON.stringify({ sessionId: id, path: path }))) as NativeDirectoryListing;
+      JSON.stringify({ sessionId: id, hostId: this.fileHost(id) || undefined,
+        path: this.fileRequestPath(id, path) }))) as NativeDirectoryListing;
     // A listing is rendered and cached whole, so it is bounded here: malformed
     // entries are dropped and an oversized listing is truncated explicitly.
     const listing = new NativeDirectoryListing();
@@ -485,7 +539,7 @@ export class NativeHarnessClient {
    */
   async findWorkspaceFile(id: string, name: string): Promise<string> {
     if (!id || !name) return '';
-    const key = id + '\n' + name;
+    const key = this.fileCacheSession(id) + '\n' + name;
     const pending = this.fileLookups.get(key);
     if (pending) return pending;
     const lookup = this.searchWorkspaceFile(id, name)
@@ -494,7 +548,7 @@ export class NativeHarnessClient {
     return lookup;
   }
   private async searchWorkspaceFile(id: string, name: string): Promise<string> {
-    const pending: NativeDirectorySearch[] = [new NativeDirectorySearch('', 0)];
+    const pending: NativeDirectorySearch[] = [new NativeDirectorySearch(this.sessionCwd(id), 0)];
     const visited: Set<string> = new Set<string>();
     while (pending.length > 0 && visited.size < 64) {
       const directory = pending.shift() as NativeDirectorySearch;
@@ -502,7 +556,7 @@ export class NativeHarnessClient {
       visited.add(directory.path);
       let listing: NativeDirectoryListing;
       try {
-        listing = await this.listFiles(id, directory.path || '.');
+        listing = await this.listFiles(id, directory.path);
       } catch (_) {
         continue;
       }
@@ -549,8 +603,9 @@ export class NativeHarnessClient {
       task.on('dataReceive', (data: ArrayBuffer): void => {
         if (!budget.offer(data)) { task.destroy(); finish(); }
       });
-      const body = new NativeFileBytesRequest(id, path, offset, length);
-      if (baseFile) body.baseFile = baseFile;
+      const body = new NativeFileBytesRequest(id, baseFile ? path : this.fileRequestPath(id, path), offset, length);
+      if (this.fileHost(id)) body.hostId = this.fileHost(id);
+      if (baseFile) body.baseFile = this.fileRequestPath(id, baseFile);
       let status = 0;
       try {
         status = await task.requestInStream(this.origin + '/pocket/api/native/file/bytes', {
@@ -644,14 +699,50 @@ export class NativeHarnessClient {
     } finally { task.destroy(); }
   }
 
+  promptRequestId(id: string, text: string, attachments: NativeAttachmentDraft[],
+    address: NativeSessionAddress | null, candidate: string = ''): string {
+    const previous = this.unresolvedPrompts.get(id);
+    const parent = address?.kind === 'subagent' ? address.parentSessionId : undefined;
+    if (previous && previous.text === text && previous.parentSessionId === parent &&
+      previous.attachments.length === attachments.length &&
+      previous.attachments.every((file: NativePromptAttachment, index: number): boolean =>
+        file.receiptId === attachments[index].receiptId)) return previous.requestId;
+    return candidate || util.generateRandomUUID();
+  }
+  protected rememberPrompt(id: string, text: string, mode: string, requestId: string,
+    ready: NativePromptAttachment[], address: NativeSessionAddress | null): string {
+    const previous = this.unresolvedPrompts.get(id);
+    if (!previous || previous.requestId !== requestId) {
+      this.unresolvedPrompts.set(id, new NativePromptRequest(id, requestId, text, mode, ready, address));
+    }
+    this.uncertain.add(id);
+    return JSON.stringify(this.unresolvedPrompts.get(id));
+  }
+  protected confirmPrompt(id: string, requestId: string): void {
+    if (this.unresolvedPrompts.get(id)?.requestId !== requestId) return;
+    this.unresolvedPrompts.delete(id);
+    this.uncertain.delete(id);
+  }
   async prompt(id: string, text: string, mode: string = 'queue',
     attachments: NativeAttachmentDraft[] = [], requestId: string = '',
     address: NativeSessionAddress | null = null): Promise<string> {
     if (address?.kind === 'subagent' && attachments.length) {
       throw new Error('子智能体不支持此附件');
     }
-    this.uncertain.add(id);
-    const resolvedRequestId = requestId || util.generateRandomUUID();
+    const resolvedRequestId = this.promptRequestId(id, text, attachments, address, requestId);
+    const retry = this.unresolvedPrompts.get(id)?.requestId === resolvedRequestId;
+    if (retry && address?.kind === 'subagent') {
+      // subagents/prompt records source.rpcId but does not deduplicate it.
+      // Only a matching durable message or authoritative inbox is an ACK.
+      const model = this.models.get(id);
+      if (model && (model.consumedPrompt(resolvedRequestId) ||
+        model.queue.some((item: NativeQueueItem): boolean => item.rpcId === resolvedRequestId))) {
+        this.confirmPrompt(id, resolvedRequestId);
+        return resolvedRequestId;
+      }
+      this.uncertain.add(id);
+      throw new Error('子会话发送结果未确认，已阻止重复发送。请检查会话或修改消息。');
+    }
     const ready = attachments.filter((item: NativeAttachmentDraft): boolean =>
       item.status === 'ready' && !!item.receiptId).map((item: NativeAttachmentDraft): NativePromptAttachment => {
       const prompt = new NativePromptAttachment();
@@ -660,12 +751,16 @@ export class NativeHarnessClient {
     });
     try {
       await this.request('/pocket/api/native/prompt', http.RequestMethod.POST,
-        JSON.stringify(new NativePromptRequest(id, resolvedRequestId, text, mode, ready, address)));
+        this.rememberPrompt(id, text, mode, resolvedRequestId, ready, address));
     } catch (error) {
-      if (error instanceof NativeHttpError && error.status >= 400 && error.status < 500) this.uncertain.delete(id);
+      if (error instanceof NativeHttpError && error.status >= 400 && error.status < 500) {
+        // A rejection of a retry cannot disprove acceptance of the original.
+        if (!retry) this.confirmPrompt(id, resolvedRequestId);
+        else this.uncertain.delete(id);
+      }
       throw new Error(error instanceof Error ? error.message : String(error));
     }
-    this.uncertain.delete(id);
+    this.confirmPrompt(id, resolvedRequestId);
     return resolvedRequestId;
   }
   async answer(body: string): Promise<void> {
@@ -720,7 +815,9 @@ export class NativeHarnessClient {
   clearLocalState(): void {
     this.modelDirectory.clear();
     this.models.clear(); this.drafts.clear(); this.images.clear(); this.attachments.clear(); this.uncertain.clear();
-    this.pageReads.clear(); this.sessionCwds.clear(); this.browsePaths.clear();
+    this.unresolvedPrompts.clear();
+    this.pageReads.clear(); this.sessionCwds.clear(); this.sessionFileHosts.clear(); this.fileProjections.clear();
+    this.browsePaths.clear();
     this.fileLookups.clear(); this.selectedId = '';
   }
   async follow(id: string, receive: (frame: NativeFrame) => void, ended: (reason: string) => void,

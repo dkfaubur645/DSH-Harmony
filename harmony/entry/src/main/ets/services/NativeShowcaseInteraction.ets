@@ -31,6 +31,7 @@ function showcaseMessage(id: string, role: string, seq: number, turn: number,
   const value = new NativeMessage();
   value.id = id;
   value.role = role;
+  if (role === 'assistant' || role === 'user') value.eventType = role + '/message';
   value.seq = seq;
   value.turn = turn;
   value.turnKey = 'turn:' + turn.toString();
@@ -161,6 +162,7 @@ export class NativeShowcaseInteraction {
       this.turn, 1, clean);
     user.label = '你';
     user.sourceKind = 'client';
+    user.rpcId = requestId;
 
     const assistantSeq = userSeq + 1;
     const assistant = showcaseMessage('showcase-assistant-' + requestId, 'assistant',
