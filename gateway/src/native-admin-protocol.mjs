@@ -243,6 +243,26 @@ export function normalizePluginVersions(value) {
   };
 }
 
+// DSH stores an absolute UTC instant, without a zone for one-shot tasks.
+// Project both wall-clock fields in the same zone the editor will submit.
+function automationWallTime(scheduledAt, timeZone = 'Asia/Shanghai') {
+  const instant = new Date(scheduledAt);
+  if (!Number.isFinite(instant.getTime())) return {};
+  try {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    }).formatToParts(instant).map(({ type, value }) => [type, value]));
+    return {
+      timeZone,
+      atDate: [parts.year, parts.month, parts.day].join('-'),
+      atTime: [parts.hour, parts.minute, parts.second].join(':')
+    };
+  } catch {
+    return { timeZone: 'UTC', atDate: instant.toISOString().slice(0, 10), atTime: instant.toISOString().slice(11, 19) };
+  }
+}
+
 /** Normalize one durable Schedule entry. */
 export function normalizeAutomationTask(value) {
   const source = record(value);
@@ -264,8 +284,10 @@ export function normalizeAutomationTask(value) {
     status: source.status,
     title,
     prompt,
+    ...(source.prompt.length > 16000 ? { promptTruncated: true } : {}),
     scheduledAt,
-    timeZone: optionalText(source.timeZone, 120),
+    ...(source.kind === 'at' ? automationWallTime(scheduledAt, optionalText(source.timeZone, 120)) :
+      { timeZone: optionalText(source.timeZone, 120) }),
     everySeconds: positiveInteger(source.everySeconds),
     afterSeconds: positiveInteger(source.afterSeconds),
     time: optionalText(source.time, 32),
@@ -274,6 +296,7 @@ export function normalizeAutomationTask(value) {
     rrule: optionalText(source.rrule, 4000),
     targetKind: target.kind,
     targetSessionId: optionalText(target.sessionId, 200),
+    targetWorkspaceId: optionalText(record(target.create)?.workspaceId, 200),
     targetCwd: optionalText(record(target.create)?.cwd, 4096),
     targetAgentPreset: optionalText(record(target.create)?.agentPreset, 300),
     executionActive: source.executionActive === true,
@@ -412,13 +435,16 @@ export function automationTarget(value) {
     return validIdentifier(source.sessionId) ? { kind: 'session', sessionId: source.sessionId } : null;
   }
   const create = record(source.create);
+  const workspaceId = create?.workspaceId;
+  if (workspaceId !== undefined && (!validIdentifier(workspaceId) || create.cwd !== undefined)) return null;
   const cwd = create?.cwd === undefined ? undefined : requiredText(create.cwd, 4096);
   const agentPreset = create?.agentPreset === undefined ? undefined : requiredText(create.agentPreset, 300);
   if ((create?.cwd !== undefined && !cwd) || (create?.agentPreset !== undefined && !agentPreset)) return null;
   return {
     kind: source.kind,
-    ...(cwd ? { create: { cwd, ...(agentPreset ? { agentPreset } : {}) } } :
-      agentPreset ? { create: { agentPreset } } : {})
+    ...(workspaceId || cwd || agentPreset ? { create: {
+      ...(workspaceId ? { workspaceId } : {}), ...(cwd ? { cwd } : {}), ...(agentPreset ? { agentPreset } : {})
+    } } : {})
   };
 }
 
@@ -444,9 +470,8 @@ export function automationEditRequest(value) {
   const base = {
     id: source.id,
     action: source.action,
-    // The phone serializes an absent updatedAt as null; the Host contract is
-    // string-or-absent, so null is dropped exactly like undefined.
-    ...(expectedUpdatedAt == null ? {} : { expectedUpdatedAt })
+    // DSH 0.4 distinguishes an untouched task (null) from no revision check.
+    ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt })
   };
   if (source.action === 'delete') return base;
   const patch = record(source.patch);

@@ -4,9 +4,11 @@ import {
   NativeAutomationDraft,
   NativeAutomationHistory,
   NativeAutomationTask,
+  nativeAutomationDraftFromTask,
   NativePluginChange,
   NativePluginInspection,
   NativePluginInventory,
+  NativePluginUpdate,
   NativePluginVersionList
 } from './NativeAdminModels';
 
@@ -173,10 +175,12 @@ class AutomationTimingPayload {
 
 class AutomationSessionCreatePayload {
   cwd?: string;
+  workspaceId?: string;
   agentPreset?: string;
 
-  constructor(cwd: string, agentPreset: string) {
+  constructor(cwd: string, workspaceId: string, agentPreset: string) {
     if (cwd) this.cwd = cwd;
+    if (workspaceId) this.workspaceId = workspaceId;
     if (agentPreset) this.agentPreset = agentPreset;
   }
 }
@@ -186,12 +190,12 @@ class AutomationTargetPayload {
   sessionId?: string;
   create?: AutomationSessionCreatePayload;
 
-  constructor(kind: string, sessionId: string, cwd: string, agentPreset: string) {
+  constructor(kind: string, sessionId: string, cwd: string, workspaceId: string, agentPreset: string) {
     this.kind = kind;
     if (kind === 'session') {
       this.sessionId = sessionId;
-    } else if (cwd || agentPreset) {
-      this.create = new AutomationSessionCreatePayload(cwd, agentPreset);
+    } else if (cwd || workspaceId || agentPreset) {
+      this.create = new AutomationSessionCreatePayload(cwd, workspaceId, agentPreset);
     }
   }
 }
@@ -308,8 +312,8 @@ export class NativeAdminClient {
     return JSON.parse(await this.call(new PluginVersionsRequest(name))) as NativePluginVersionList;
   }
 
-  async update(name: string, version: string): Promise<NativePluginChange> {
-    return JSON.parse(await this.call(new PluginUpdateRequest(name, version))) as NativePluginChange;
+  async update(name: string, version: string): Promise<NativePluginUpdate> {
+    return JSON.parse(await this.call(new PluginUpdateRequest(name, version))) as NativePluginUpdate;
   }
 
   async automations(): Promise<NativeAutomationCatalog> {
@@ -332,12 +336,20 @@ export class NativeAdminClient {
 
   async updateAutomation(task: NativeAutomationTask, draft: NativeAutomationDraft): Promise<NativeAutomationTask> {
     const patch = new AutomationPatchPayload();
-    patch.title = draft.title.trim();
-    patch.prompt = draft.prompt.trim();
-    patch.timing = this.timing(draft);
-    patch.target = this.target(draft);
+    if (draft.title.trim() !== task.title) patch.title = draft.title.trim();
+    if (draft.prompt.trim() !== task.prompt) {
+      if (task.promptTruncated) throw new Error('指令过长，请在主机上修改');
+      patch.prompt = draft.prompt.trim();
+    }
+    const original = nativeAutomationDraftFromTask(task);
+    const timing = this.timing(draft);
+    const target = this.target(draft);
+    if (JSON.stringify(timing) !== JSON.stringify(this.timing(original))) patch.timing = timing;
+    if (JSON.stringify(target) !== JSON.stringify(this.target(original))) patch.target = target;
+    if (patch.title === undefined && patch.prompt === undefined &&
+      patch.timing === undefined && patch.target === undefined) return task;
     return JSON.parse(await this.call(new AutomationEditEnvelope(
-      new AutomationEditPayload(task.id, task.updatedAt, patch)))) as NativeAutomationTask;
+      new AutomationEditPayload(task.id, draft.updatedAt, patch)))) as NativeAutomationTask;
   }
 
   async setAutomationActive(task: NativeAutomationTask, active: boolean): Promise<NativeAutomationTask> {
@@ -374,7 +386,8 @@ export class NativeAdminClient {
     } else if (draft.kind === 'cron') {
       timing.cron = new AutomationCronTiming(draft.expression.trim(), draft.timeZone.trim());
     } else if (draft.kind === 'at') {
-      timing.at = new AutomationAtTiming(draft.atDate.trim(), draft.atTime.trim() + ':00',
+      const time = draft.atTime.trim();
+      timing.at = new AutomationAtTiming(draft.atDate.trim(), time.length === 5 ? time + ':00' : time,
         draft.timeZone.trim());
     } else {
       timing.rrule = draft.rrule.trim();
@@ -384,6 +397,6 @@ export class NativeAdminClient {
 
   private target(draft: NativeAutomationDraft): AutomationTargetPayload {
     return new AutomationTargetPayload(draft.targetKind, draft.sessionId.trim(),
-      draft.cwd.trim(), draft.agentPreset.trim());
+      draft.cwd.trim(), draft.workspaceId.trim(), draft.agentPreset.trim());
   }
 }

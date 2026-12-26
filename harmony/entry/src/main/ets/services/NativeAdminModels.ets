@@ -68,6 +68,30 @@ export class NativePluginChange {
   pendingBuilds: string[] = [];
 }
 
+export class NativePluginUpdate {
+  from: string = '';
+  to: string = '';
+  step: string = '';
+  result: NativePluginChange = new NativePluginChange();
+  restore?: NativePluginChange;
+}
+
+export function nativePluginUpdateSummary(update: NativePluginUpdate): string {
+  if (update.step === 'check') return '更新检查未通过';
+  if (update.step === 'remove') return '旧版本移除失败';
+  if (update.step !== 'install') return '更新未完成';
+  const outcome = update.result.application;
+  if (outcome === 'applied' || outcome === 'restart-required') return '已更新';
+  if (outcome === 'overridden') return nativePluginApplication(outcome);
+  const summary = outcome === 'cancelled' ? '更新已取消' : '更新失败';
+  if (!update.restore) return summary;
+  const restored = update.restore.application;
+  if (restored === 'applied') return summary + '，已恢复旧版本';
+  if (restored === 'restart-required') return summary + '，重启后恢复旧版本';
+  if (restored === 'overridden') return summary + '，旧版本被覆盖';
+  return summary + '，旧版本未恢复';
+}
+
 export class NativePluginInspection {
   status: string = '';
   kind: string = '';
@@ -107,8 +131,11 @@ export class NativeAutomationTask {
   status: string = 'active';
   title: string = '';
   prompt: string = '';
+  promptTruncated: boolean = false;
   scheduledAt: string = '';
   timeZone: string = '';
+  atDate: string = '';
+  atTime: string = '';
   everySeconds: number = 0;
   afterSeconds: number = 0;
   time: string = '';
@@ -118,6 +145,7 @@ export class NativeAutomationTask {
   targetKind: string = '';
   targetSessionId: string = '';
   targetCwd: string = '';
+  targetWorkspaceId: string = '';
   targetAgentPreset: string = '';
   executionActive: boolean = false;
   deliveryFloorEndsAt: string = '';
@@ -167,6 +195,7 @@ export class NativeAutomationDraft {
   atTime: string = '';
   targetKind: string = 'new_once';
   sessionId: string = '';
+  workspaceId: string = '';
   cwd: string = '';
   agentPreset: string = '';
   updatedAt: string = '';
@@ -264,8 +293,9 @@ export function nativeAutomationRule(task: NativeAutomationTask): string {
 
 export function nativeAutomationTarget(task: NativeAutomationTask): string {
   if (task.targetKind === 'session') return task.targetSessionId || '已有会话';
-  if (task.targetKind === 'new_once') return '新会话 · 创建一次后复用';
-  if (task.targetKind === 'new') return '每次新建会话';
+  const project = task.targetWorkspaceId ? ' · ' + task.targetWorkspaceId : '';
+  if (task.targetKind === 'new_once') return '新会话 · 创建一次后复用' + project;
+  if (task.targetKind === 'new') return '每次新建会话' + project;
   return '新建会话';
 }
 
@@ -306,10 +336,17 @@ export function nativeAutomationDraftFromTask(task: NativeAutomationTask): Nativ
   draft.weekdays = task.weekdays && task.weekdays.length ? task.weekdays.slice() : [1, 3, 5];
   draft.expression = task.expression || '0 9 * * *';
   draft.rrule = task.rrule || '';
-  draft.atDate = task.scheduledAt ? task.scheduledAt.slice(0, 10) : '';
-  draft.atTime = task.scheduledAt ? task.scheduledAt.slice(11, 16) : '';
+  if (task.kind === 'at' && task.atDate && task.atTime && task.timeZone) {
+    draft.atDate = task.atDate;
+    draft.atTime = task.atTime;
+  } else if (task.kind === 'at' && task.scheduledAt) {
+    draft.timeZone = 'UTC';
+    draft.atDate = task.scheduledAt.slice(0, 10);
+    draft.atTime = task.scheduledAt.slice(11, 19);
+  }
   draft.targetKind = task.targetKind || 'new_once';
   draft.sessionId = task.targetSessionId || '';
+  draft.workspaceId = task.targetWorkspaceId || '';
   draft.cwd = task.targetCwd || '';
   draft.agentPreset = task.targetAgentPreset || '';
   draft.updatedAt = task.updatedAt || '';
@@ -324,7 +361,9 @@ export function nativeAutomationDraftValid(draft: NativeAutomationDraft): boolea
   if (draft.kind === 'weekly' && !draft.weekdays.length) return false;
   if (draft.kind === 'cron' && draft.expression.trim().split(/\s+/).length !== 5) return false;
   if (draft.kind === 'rrule' && !draft.rrule.trim()) return false;
-  if (draft.kind === 'at' && (!draft.atDate.trim() || !draft.atTime.trim())) return false;
+  if (draft.kind === 'at' && (!draft.atDate.trim() || !draft.timeZone.trim() ||
+    !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(draft.atTime.trim()))) return false;
+  if (draft.targetKind !== 'session' && draft.workspaceId.trim() && draft.cwd.trim()) return false;
   if (draft.targetKind === 'session' && !draft.sessionId.trim()) return false;
   return true;
 }

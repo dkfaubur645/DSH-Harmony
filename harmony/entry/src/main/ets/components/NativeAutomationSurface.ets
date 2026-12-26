@@ -58,6 +58,9 @@ export struct NativeAutomationSurface {
   @State private formTargetKind: string = 'new_once';
   @State private formSessionId: string = '';
   @State private formCwd: string = '';
+  @State private formWorkspaceId: string = '';
+  private intervalInitial: string = '';
+  private intervalSeconds: number = 0;
   @State private formPreset: string = '';
   @State private formUpdatedAt: string = '';
   private admin: NativeAdminClient = new NativeAdminClient(this.client);
@@ -134,6 +137,10 @@ export struct NativeAutomationSurface {
     setTimeout((): void => {
       if (!this.mounted || !this.catalog.items.length) return;
       this.selected = this.catalog.items[0];
+      if (state === 'automation-editor') {
+        const projectTask = this.taskFor('automation-feedback');
+        if (projectTask) this.selected = projectTask;
+      }
       if (state === 'automation-detail') {
         this.openDetail(this.selected);
       } else if (state === 'automation-history') {
@@ -225,6 +232,8 @@ export struct NativeAutomationSurface {
     this.formPrompt = draft.prompt;
     this.formKind = draft.kind;
     this.formInterval = draft.interval;
+    this.intervalInitial = draft.intervalInitial;
+    this.intervalSeconds = draft.intervalSeconds;
     this.formTime = draft.time;
     this.formTimeZone = draft.timeZone;
     this.formWeekdays = draft.weekdays.slice();
@@ -235,6 +244,7 @@ export struct NativeAutomationSurface {
     this.formTargetKind = draft.targetKind;
     this.formSessionId = draft.sessionId;
     this.formCwd = draft.cwd;
+    this.formWorkspaceId = draft.workspaceId;
     this.formPreset = draft.agentPreset;
     this.formUpdatedAt = draft.updatedAt;
   }
@@ -245,6 +255,8 @@ export struct NativeAutomationSurface {
     draft.prompt = this.formPrompt;
     draft.kind = this.formKind;
     draft.interval = this.formInterval;
+    draft.intervalInitial = this.intervalInitial;
+    draft.intervalSeconds = this.intervalSeconds;
     draft.time = this.formTime;
     draft.timeZone = this.formTimeZone;
     draft.weekdays = this.formWeekdays.slice();
@@ -255,6 +267,7 @@ export struct NativeAutomationSurface {
     draft.targetKind = this.formTargetKind;
     draft.sessionId = this.formSessionId;
     draft.cwd = this.formCwd;
+    draft.workspaceId = this.formWorkspaceId;
     draft.agentPreset = this.formPreset;
     draft.updatedAt = this.formUpdatedAt;
     return draft;
@@ -754,8 +767,8 @@ export struct NativeAutomationSurface {
           .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
           .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
           .onChange((value: string): void => { this.formAtDate = value; })
-        TextInput({ text: this.formAtTime, placeholder: '09:00' })
-          .width(92).height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
+        TextInput({ text: this.formAtTime, placeholder: '09:00:00' })
+          .width(112).height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
           .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
           .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
           .onChange((value: string): void => { this.formAtTime = value; })
@@ -790,9 +803,10 @@ export struct NativeAutomationSurface {
             .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
             .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
             .onChange((value: string): void => { this.formTitle = value; })
-          this.fieldLabel('指令')
+          this.fieldLabel(this.selected.promptTruncated ? '指令过长，仅预览，请在主机上修改' : '指令')
           TextArea({ text: this.formPrompt, placeholder: '发送给智能体的任务指令' })
             .id('automation-prompt')
+            .enabled(!this.selected.promptTruncated)
             .width('100%').height(120).fontSize(NativeDesign.fontCompact).padding(10)
             .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
             .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
@@ -831,7 +845,15 @@ export struct NativeAutomationSurface {
               .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
               .onChange((value: string): void => { this.formSessionId = value; })
           } else {
+            TextInput({ text: this.formWorkspaceId, placeholder: '项目 ID · 与工作目录二选一' })
+              .id('automation-workspace-id')
+              .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
+              .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
+              .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
+              .enabled(this.formCwd.trim().length === 0)
+              .onChange((value: string): void => { this.formWorkspaceId = value; })
             TextInput({ text: this.formCwd, placeholder: '工作目录 · 默认' })
+              .enabled(this.formWorkspaceId.trim().length === 0)
               .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
               .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
               .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
