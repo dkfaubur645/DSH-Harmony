@@ -65,9 +65,13 @@ test('the repository protocol lock and all public references agree', () => {
   const result = verifyProtocolLock();
   assert.equal(result.ok, true, result.failures.join('\n'));
   assert.equal(result.lock.canonicalRevision,
-    'fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159');
-  assert.equal(result.lock.packageVersion, '0.2.2-rc.1');
+    'a27af8b2726eccfcbdbffc1c79b5100248bb81bc');
+  assert.equal(result.lock.packageVersion, '0.4.0-rc.1');
   assert.equal(result.lock.wireProtocolVersion, 2);
+  assert.equal(result.lock.releaseTag.name, 'dsh-v' + result.lock.packageVersion);
+  assert.equal(result.lock.releaseTag.revision, result.lock.canonicalRevision);
+  const plugin = JSON.parse(readFileSync(path.join(root, 'plugins/dsh-harmony/package.json'), 'utf8'));
+  assert.equal(plugin.engines.dsh, result.lock.packageVersion);
 });
 
 test('protocol lock rejects malformed identity and incompatible documents', () => {

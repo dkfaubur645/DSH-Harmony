@@ -62,9 +62,9 @@ losing the complete generic fallback.
 
 ## Compatibility and privacy
 
-- Target the DSH `0.2.2-rc.1` event shapes and wire protocol v2 recorded in
+- Target the DSH `0.4.0-rc.1` event shapes and wire protocol v2 recorded in
   the repository [`protocol.lock.json`](../../protocol.lock.json), canonical
-  revision `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`, plus the supported
+  revision `a27af8b2726eccfcbdbffc1c79b5100248bb81bc`, plus the supported
   structured compatibility contracts used by current Hosts.
 - Do not copy another client's source, assets, copy or implementation text.
 - Do not add private hosts, credentials, signatures, real transcripts or
