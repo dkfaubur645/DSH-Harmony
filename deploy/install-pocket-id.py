@@ -51,7 +51,7 @@ if "./pocket-bridge.mjs" not in text:
       ("import http from 'node:http';", "import http from 'node:http';\nimport { PocketBridge as HarmonyPocketBridge } from './pocket-bridge.mjs';"),
       ('const proxy = new Proxy(config, store, harness);', '''const proxy = new Proxy(config, store, harness);
 const pocketBridge = process.env.DSH_POCKET_UPSTREAM ? new HarmonyPocketBridge({
-  target: process.env.DSH_POCKET_UPSTREAM, secret: process.env.DSH_POCKET_PROXY_SECRET,
+  target: process.env.DSH_POCKET_UPSTREAM, secret: process.env.DSH_POCKET_PROXY_SECRET, hostListener: true,
   publicOrigin: config.publicUrl.origin, authOrigin: config.issuer.origin, idleAge: config.idleAge,
   uploadLimit: config.uploadLimit, validSession: id => store.byId(id),
   revokeSession: id => store.revoke(id), clearCookie: () => cookie(SESSION_COOKIE, '', 0),
@@ -64,6 +64,11 @@ const pocketBridge = process.env.DSH_POCKET_UPSTREAM ? new HarmonyPocketBridge({
         if text.count(old) != 1:
             raise SystemExit('Unsupported gateway source; no files changed')
         text = text.replace(old, new, 1)
+elif 'hostListener: true' not in text:
+    previous_bridge = 'target: process.env.DSH_POCKET_UPSTREAM, secret: process.env.DSH_POCKET_PROXY_SECRET,'
+    if text.count(previous_bridge) != 1:
+        raise SystemExit('Unsupported Pocket bridge configuration; no files changed')
+    text = text.replace(previous_bridge, previous_bridge + ' hostListener: true,', 1)
 
 backup = Path('/var/backups/dsh-harmony') / datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
 backup.mkdir(parents=True, mode=0o700)

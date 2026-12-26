@@ -3,8 +3,9 @@ import { Transform } from 'node:stream';
 
 /** Adapter for an existing authenticated OIDC gateway. No browser credential is trusted here. */
 export class PocketBridge {
-  constructor({ target, secret, publicOrigin, authOrigin, idleAge, uploadLimit, cookieFor, validSession, revokeSession, clearCookie }) {
+  constructor({ target, secret, publicOrigin, authOrigin, idleAge, uploadLimit, cookieFor, validSession, revokeSession, clearCookie, hostListener = false }) {
     this.target = new URL(target);
+    this.hostListener = hostListener;
     if (this.target.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(this.target.hostname) ||
         this.target.pathname !== '/' || this.target.search || this.target.hash || this.target.username || this.target.password ||
         typeof secret !== 'string' || secret.length < 32) throw Error('Invalid Pocket bridge configuration');
@@ -29,6 +30,13 @@ export class PocketBridge {
       if (value !== undefined && !blocked.has(key) && !key.startsWith('x-dsh-') && !key.startsWith('x-auth-') && !key.startsWith('x-forwarded-')) headers[key] = value;
     }
     headers.host = new URL(this.publicOrigin).host;
+    // DSH authenticates the loopback hop before dispatching plugin handlers.
+    // HTTP writes and upgrades have already checked the external Origin.
+    if (this.hostListener) {
+      headers.host = this.target.host;
+      headers.origin = this.target.origin;
+      headers['x-dsh-public-origin'] = this.publicOrigin;
+    }
     headers['x-dsh-proxy-secret'] = this.secret;
     if (session) {
       headers['x-dsh-session'] = session.id;
@@ -51,7 +59,7 @@ export class PocketBridge {
       await new Promise(resolve => {
         this.headers(request, session).then(headers => {
           const revoke = http.request(new URL('/pocket/api/logout', this.target), { method: 'POST',
-            headers: { ...headers, origin: this.publicOrigin, 'content-type': 'application/json', 'content-length': 2 }, timeout: 5000 }, res => {
+            headers: { ...headers, 'content-type': 'application/json', 'content-length': 2 }, timeout: 5000 }, res => {
             res.resume(); res.once('end', resolve);
           });
           revoke.on('error', resolve); revoke.on('timeout', () => revoke.destroy()); revoke.end('{}');
