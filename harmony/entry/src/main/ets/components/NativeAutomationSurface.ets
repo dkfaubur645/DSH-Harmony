@@ -517,6 +517,7 @@ export struct NativeAutomationSurface {
           .onClick(action)
       }
     }.width('100%').height(NativeDesign.headerHeight)
+      .padding({ right: this.page === 'history' ? 0 : NativeDesign.pageInset })
   }
 
   @Builder
@@ -707,7 +708,9 @@ export struct NativeAutomationSurface {
     Column({ space: 8 }) {
       this.pageHeader('任务详情', this.selected.status !== 'ended' ? '编辑' : '',
         (): void => { this.openEditor(); })
-      this.errorNotice()
+      if (this.actionError || this.error) {
+        Column() { this.errorNotice() }.width('100%').padding({ right: NativeDesign.pageInset })
+      }
       Scroll() {
         Column({ space: 10 }) {
           Row({ space: 10 }) {
@@ -782,10 +785,9 @@ export struct NativeAutomationSurface {
             .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
             .backgroundColor(Color.Transparent).fontColor(this.danger())
             .enabled(!this.actionBusy && !this.conflict && !this.reloading).onClick((): void => { this.confirmDelete(); })
-        }.width('100%').padding({ bottom: 16 }).alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).width('calc(100% + ' + NativeDesign.pageInset + 'vp)')
-        .padding({ right: NativeDesign.pageInset }).align(Alignment.Top).scrollBar(BarState.Auto)
-    }.padding({ left: NativeDesign.pageInset, right: NativeDesign.pageInset,
+        }.width('100%').padding({ right: NativeDesign.pageInset, bottom: 16 }).alignItems(HorizontalAlign.Start)
+      }.layoutWeight(1).width('100%').align(Alignment.Top).scrollBar(BarState.Auto).scrollBarWidth(2)
+    }.padding({ left: NativeDesign.pageInset, right: 0,
       top: this.safeTop + 4, bottom: this.safeBottom + 8 })
       .width('100%').height('100%').backgroundColor(this.baseSurface())
       .transition(NativeMotion.navigationTransition(this.navigationDirection))
@@ -874,11 +876,14 @@ export struct NativeAutomationSurface {
         if (this.formKind === 'weekly') {
           Row({ space: 3 }) {
             ForEach([1, 2, 3, 4, 5, 6, 7], (day: number) => {
-              Button(['一', '二', '三', '四', '五', '六', '日'][day - 1], { type: ButtonType.Normal })
-                .layoutWeight(1).height(NativeDesign.hitTarget).padding(0).id('automation-day-' + day)
-                .fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
-                .backgroundColor(this.formWeekdays.includes(day) ? NativeDesign.accentSurface(this.dark) : this.fieldSurface())
-                .fontColor(this.formWeekdays.includes(day) ? this.accent() : this.secondaryText())
+              Button({ type: ButtonType.Normal }) {
+                Text('一二三四五六日'.charAt(day - 1)).fontSize(NativeDesign.fontCompact)
+                  .width(NativeDesign.compactChip).height(NativeDesign.compactChip).textAlign(TextAlign.Center)
+                  .borderRadius(NativeDesign.radiusChip)
+                  .backgroundColor(this.formWeekdays.includes(day) ? NativeDesign.accentSurface(this.dark) : Color.Transparent)
+                  .fontColor(this.formWeekdays.includes(day) ? this.accent() : this.secondaryText())
+              }.layoutWeight(1).height(NativeDesign.hitTarget).padding(0).id('automation-day-' + day)
+                .backgroundColor(Color.Transparent)
                 .accessibilityText('周' + '一二三四五六日'.charAt(day - 1) + (this.formWeekdays.includes(day) ? '，已选' : ''))
                 .onClick((): void => { this.toggleWeekday(day); })
             }, (day: number) => day.toString())
@@ -925,8 +930,10 @@ export struct NativeAutomationSurface {
     Column({ space: 8 }) {
       this.pageHeader(this.editing ? '编辑任务' : '新建任务',
         this.saving ? '保存中…' : '保存', (): void => { this.save(); })
-      this.errorNotice()
-      if (!this.conflict && !this.choosingRule && this.formIssue()) {
+      if (this.actionError || this.error) {
+        Column() { this.errorNotice() }.width('100%').padding({ right: NativeDesign.pageInset })
+      }
+      if (!this.conflict && this.formIssue()) {
         Text(this.formIssue()).id('automation-validation').fontSize(NativeDesign.fontCompact)
           .fontColor(this.secondaryText()).width('100%').padding({ left: 4, bottom: 4 })
       }
@@ -981,11 +988,10 @@ export struct NativeAutomationSurface {
             Text('项目 ID 和工作目录最多填写一项。均留空时使用默认目录。')
               .fontSize(NativeDesign.fontSection).fontColor(this.secondaryText()).width('100%').padding({ left: 4, right: 4 })
           }
-        }.width('100%').padding({ bottom: 20 }).alignItems(HorizontalAlign.Start)
+        }.width('100%').padding({ right: NativeDesign.pageInset, bottom: 20 }).alignItems(HorizontalAlign.Start)
           .enabled(!this.saving && !this.reloading)
-      }.layoutWeight(1).width('calc(100% + ' + NativeDesign.pageInset + 'vp)')
-        .padding({ right: NativeDesign.pageInset }).align(Alignment.Top).scrollBar(BarState.Auto)
-    }.padding({ left: NativeDesign.pageInset, right: NativeDesign.pageInset,
+      }.layoutWeight(1).width('100%').align(Alignment.Top).scrollBar(BarState.Auto).scrollBarWidth(2)
+    }.padding({ left: NativeDesign.pageInset, right: 0,
       top: this.safeTop + 4, bottom: this.safeBottom + 8 })
       .width('100%').height('100%').backgroundColor(NativeDesign.subtleSurface(this.dark))
       .transition(NativeMotion.navigationTransition(this.navigationDirection))
