@@ -26,12 +26,17 @@ test('compact visual controls use semantic dimensions', () => {
   for (const component of ['NativeAutomationSurface.ets', 'NativePluginsSurface.ets']) {
     const source = readComponent(component);
     assert.match(source, /Button\(actionLabel[\s\S]{0,120}height\(NativeDesign\.hitTarget\)/);
-    assert.match(source, /Button\(this\.conflict \? '刷新' : '重试'|Button\('重试'/);
-    assert.match(source, /height\(NativeDesign\.compactControl\)/);
+    assert.match(source, /Button\(actionLabel[\s\S]{0,360}backgroundColor\(Color\.Transparent\)/);
+    assert.match(source, /NativeActionLabel\(\{/);
   }
 
   const automation = readComponent('NativeAutomationSurface.ets');
-  assert.match(automation, /Button\(label[\s\S]{0,100}height\(NativeDesign\.compactChip\)/);
+  assert.match(automation, /automation-recovery[\s\S]{0,100}height\(NativeDesign\.hitTarget\)/);
+  assert.match(automation, /automation-save[\s\S]{0,420}this\.canSave\(\)/);
+  assert.match(automation, /private async save[\s\S]{0,80}if \(!this\.canSave\(\)\) return/);
+  const face = readComponent('NativeActionLabel.ets');
+  assert.match(face, /minHeight: this\.tone === 'tint' \? NativeDesign\.compactChip : NativeDesign\.compactControl/);
+  assert.doesNotMatch(face, /\.onClick\(/);
   assert.match(
     automation,
     /Text\(nativeAutomationRule\(task\)\)\.fontSize\(NativeDesign\.fontCompact\)\.maxLines\(1\)/,

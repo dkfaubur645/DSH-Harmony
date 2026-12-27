@@ -523,6 +523,7 @@
         "completed"
       ],
       "drivers": [
+        "device-ui-mobile-flows-e2e.ps1",
         "device-ui-mock-suite.ps1"
       ],
       "e2eIds": [
@@ -687,6 +688,7 @@
         "plugins-install-failed"
       ],
       "drivers": [
+        "device-ui-mobile-flows-e2e.ps1",
         "device-ui-mock-suite.ps1",
         "device-ui-plugin-toggle-e2e.ps1"
       ],
@@ -707,6 +709,7 @@
         "automation-empty"
       ],
       "drivers": [
+        "device-ui-mobile-flows-e2e.ps1",
         "device-ui-mock-suite.ps1"
       ],
       "e2eIds": [
@@ -725,6 +728,7 @@
         "automation-conflict"
       ],
       "drivers": [
+        "device-ui-mobile-flows-e2e.ps1",
         "device-ui-mock-suite.ps1"
       ],
       "e2eIds": [
@@ -741,6 +745,7 @@
         "more-actions"
       ],
       "drivers": [
+        "device-ui-mobile-flows-e2e.ps1",
         "device-ui-mock-suite.ps1"
       ],
       "e2eIds": [

@@ -25,6 +25,39 @@ function load(name, kits, globals = {}) {
   }, ...globals });
   return module.exports;
 }
+test('automation form explains invalid fields and ignores hidden timing controls', () => {
+  const { NativeAutomationDraft, nativeAutomationDraftIssue: issue, nativeAutomationDraftValid: valid } =
+    load('NativeAdminModels', {});
+  const draft = new NativeAutomationDraft();
+  assert.match(issue(draft), /名称/);
+  draft.title = 'Check';
+  assert.match(issue(draft), /指令/);
+  draft.prompt = 'Review';
+  draft.timeZone = '';
+  assert.equal(valid(draft), true);
+  draft.interval = '0';
+  assert.match(issue(draft), /正整数/);
+  draft.kind = 'weekly';
+  draft.weekdays = [];
+  assert.match(issue(draft), /执行日/);
+  draft.weekdays = [1];
+  assert.match(issue(draft), /时区/);
+  draft.timeZone = 'Asia/Shanghai';
+  draft.kind = 'at';
+  draft.atDate = '2027-02-29';
+  draft.atTime = '23:59:59';
+  assert.match(issue(draft), /日期/);
+  draft.atDate = '2028-02-29';
+  assert.equal(valid(draft), true);
+  draft.atTime = '24:60';
+  assert.match(issue(draft), /时间/);
+  draft.kind = 'daily';
+  draft.targetKind = 'session';
+  assert.match(issue(draft), /会话 ID/);
+  draft.sessionId = 'synthetic';
+  assert.equal(issue(draft), '');
+});
+
 test('DSH 0.4 automation edits preserve workspace, UTC instant and exact interval until explicitly changed', async () => {
   const models = load('NativeAdminModels', {});
   const { NativeAdminClient } = load('NativeAdminClient', { './NativeAdminModels': models });
