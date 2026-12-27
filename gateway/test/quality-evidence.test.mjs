@@ -483,6 +483,13 @@ test('evidence validation rejects stale upstream locks and failed metric thresho
   );
 });
 
+test('evidence validation accepts the explicit Passkey product contract', () => {
+  const evidence = minimalEvidence({ product: 'passkey' });
+  const result = validateEvidence(evidence, { protocolLock });
+  assert.equal(result.ok, true, result.errors.join('\n'));
+  assert.equal(result.summary.product, 'passkey');
+});
+
 test('evidence schema is versioned and contains the release-critical contract', () => {
   const schemaPath = join(
     repoRoot,
@@ -500,4 +507,8 @@ test('evidence schema is versioned and contains the release-critical contract', 
   }
   assert.equal(schema.$defs.artifact.required.includes('sha256'), true);
   assert.equal(schema.$defs.metric.required.includes('status'), true);
+  assert.deepEqual(
+    schema.properties.product.enum,
+    ['community', 'default', 'passkey', 'store', 'mock'],
+  );
 });

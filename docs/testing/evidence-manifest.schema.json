@@ -79,7 +79,7 @@
       }
     },
     "product": {
-      "enum": ["community", "default", "store", "mock"]
+      "enum": ["community", "default", "passkey", "store", "mock"]
     },
     "hap": {
       "type": "object",

@@ -569,8 +569,10 @@ export function validateEvidence(
     }
   }
 
-  if (!['community', 'default', 'store', 'mock'].includes(evidence.product)) {
-    errors.push('product must be community, store or mock (legacy default is accepted)');
+  if (!['community', 'default', 'passkey', 'store', 'mock'].includes(evidence.product)) {
+    errors.push(
+      'product must be community, passkey, store or mock (legacy default is accepted)',
+    );
   }
 
   if (!isObject(evidence.hap)) {
