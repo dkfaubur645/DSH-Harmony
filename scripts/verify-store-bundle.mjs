@@ -34,13 +34,20 @@ if (!existsSync(bundle)) {
   process.exit(1);
 }
 
+// PowerShell 7 exports a PSModulePath whose modules are incompatible with the
+// Windows PowerShell child used below. Let the child initialize its own path.
+const powershellEnv = { ...process.env };
+delete powershellEnv.PSModulePath;
+
 const work = mkdtempSync(join(tmpdir(), 'dsh-app-check-'));
 try {
   const appZip = join(work, 'app.zip');
   execFileSync('powershell', ['-NoProfile', '-Command',
-    `Copy-Item -LiteralPath '${bundle.replace(/'/g, "''")}' -Destination '${appZip.replace(/'/g, "''")}' -Force`]);
+    `Copy-Item -LiteralPath '${bundle.replace(/'/g, "''")}' -Destination '${appZip.replace(/'/g, "''")}' -Force`],
+  { env: powershellEnv });
   execFileSync('powershell', ['-NoProfile', '-Command',
-    `Expand-Archive -LiteralPath '${appZip.replace(/'/g, "''")}' -DestinationPath '${join(work, 'app').replace(/'/g, "''")}' -Force`]);
+    `Expand-Archive -LiteralPath '${appZip.replace(/'/g, "''")}' -DestinationPath '${join(work, 'app').replace(/'/g, "''")}' -Force`],
+  { env: powershellEnv });
 
   const hapName = 'entry-store.hap';
   const hapPath = join(work, 'app', hapName);
@@ -50,9 +57,11 @@ try {
   }
   const hapZip = join(work, 'hap.zip');
   execFileSync('powershell', ['-NoProfile', '-Command',
-    `Copy-Item -LiteralPath '${hapPath.replace(/'/g, "''")}' -Destination '${hapZip.replace(/'/g, "''")}' -Force`]);
+    `Copy-Item -LiteralPath '${hapPath.replace(/'/g, "''")}' -Destination '${hapZip.replace(/'/g, "''")}' -Force`],
+  { env: powershellEnv });
   execFileSync('powershell', ['-NoProfile', '-Command',
-    `Expand-Archive -LiteralPath '${hapZip.replace(/'/g, "''")}' -DestinationPath '${join(work, 'hap').replace(/'/g, "''")}' -Force`]);
+    `Expand-Archive -LiteralPath '${hapZip.replace(/'/g, "''")}' -DestinationPath '${join(work, 'hap').replace(/'/g, "''")}' -Force`],
+  { env: powershellEnv });
 
   const moduleJson = JSON.parse(readFileSync(join(work, 'hap', 'module.json'), 'utf8'));
   const declared = (moduleJson.module?.requestPermissions || []).map((entry) => entry.name);
