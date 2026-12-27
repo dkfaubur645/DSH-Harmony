@@ -57,10 +57,10 @@ export struct NativeSubagentLineage {
         }.width(30).height(30)
           .borderRadius(NativeDesign.radiusControl)
           .backgroundColor(this.currentId === entry.id ?
-            NativeDesign.selection(this.dark) : NativeDesign.field(this.dark))
+            NativeDesign.selectedSurface(this.dark) : NativeDesign.field(this.dark))
         Column({ space: 2 }) {
           Text(nativeSubagentTitle(entry))
-            .fontSize(NativeDesign.fontCompact)
+            .fontSize(NativeDesign.fontBody)
             .fontWeight(this.currentId === entry.id ? FontWeight.Medium : FontWeight.Regular)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -68,28 +68,28 @@ export struct NativeSubagentLineage {
             .fontColor(this.primary())
           Row({ space: 5 }) {
             Text(nativeSubagentModeLabel(entry.mode))
-              .fontSize(NativeDesign.fontMicro)
+              .fontSize(NativeDesign.fontSection)
               .fontColor(this.tertiary())
             if (entry.running) {
-              Text('运行中').fontSize(NativeDesign.fontMicro).fontColor(NativeDesign.accent(this.dark))
+              Text('运行中').fontSize(NativeDesign.fontSection).fontColor(NativeDesign.accent(this.dark))
             }
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (!nativeSubagentCanOpen(entry)) {
-          Text('不可打开').fontSize(NativeDesign.fontMicro).fontColor(this.tertiary())
+          Text('不可打开').fontSize(NativeDesign.fontSection).fontColor(this.tertiary())
         } else {
           DSHIcon({ glyph: 'chevron-right-outline', glyphSize: NativeDesign.glyphCompact, color: this.tertiary() })
         }
       }
       .width('100%')
-      .height(NativeDesign.hitTarget)
+      .constraintSize({ minHeight: NativeDesign.lineageRow })
       .padding({ left: 8, right: 8 })
     }
     .width('100%')
-    .height(NativeDesign.hitTarget)
+    .constraintSize({ minHeight: NativeDesign.lineageRow })
     .borderRadius(NativeDesign.radiusRow)
     .backgroundColor(this.currentId === entry.id ?
-      NativeDesign.selection(this.dark) : Color.Transparent)
+      NativeDesign.selectedSurface(this.dark) : Color.Transparent)
     .enabled(nativeSubagentCanOpen(entry))
     .id('subagent-row-' + entry.id)
     .opacity(nativeSubagentCanOpen(entry) ? 1 : 0.58)
@@ -106,11 +106,11 @@ export struct NativeSubagentLineage {
     Column() {
       Row({ space: 8 }) {
         DSHIcon({ glyph: 'branch-outline', glyphSize: NativeDesign.glyphControl, color: this.secondary() })
-        Text(this.title).fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).layoutWeight(1)
+        Text(this.title).fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium).layoutWeight(1)
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           .fontColor(this.primary())
         Button({ type: ButtonType.Circle }) {
-          DSHIcon({ glyph: 'close-outline', glyphSize: NativeDesign.glyphCompact, color: this.secondary() })
+          DSHIcon({ glyph: 'close-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.secondary() })
         }
         .width(NativeDesign.hitTarget)
         .height(NativeDesign.hitTarget)

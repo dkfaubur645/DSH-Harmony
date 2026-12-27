@@ -59,7 +59,7 @@ export class NativeDesign {
   }
 
   static textTertiary(dark: boolean): string {
-    return dark ? '#8F9298' : '#777A80';
+    return dark ? '#8F9298' : '#696D75';
   }
 
   static textInverse(dark: boolean): string {
@@ -167,6 +167,8 @@ export class NativeDesign {
   static compactRow: number = 44;
   static standardRow: number = 48;
   static pickerRow: number = 44;
+  static lineageRow: number = 52;
+  static threeLineRow: number = 76;
   static doubleLineRow: number = 60;
   static primaryActionHeight: number = 48;
   static headerHeight: number = 52;

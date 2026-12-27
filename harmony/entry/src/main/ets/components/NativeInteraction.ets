@@ -322,7 +322,7 @@ export struct NativeInteraction {
       Row({ space: 8 }) {
         Button({ type: ButtonType.Normal }) {
           Text('拒绝').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium)
-        }.layoutWeight(1).height(NativeDesign.compactHitTarget)
+        }.layoutWeight(1).height(NativeDesign.hitTarget)
           .borderRadius(NativeDesign.radiusControl)
           .backgroundColor(NativeDesign.field(this.dark))
           .fontColor(NativeDesign.textPrimary(this.dark))
@@ -334,7 +334,7 @@ export struct NativeInteraction {
           if (this.busy) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline)
             .color(NativeDesign.textInverse(this.dark))
           else Text('允许一次').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium)
-        }.layoutWeight(1).height(NativeDesign.compactHitTarget)
+        }.layoutWeight(1).height(NativeDesign.hitTarget)
           .borderRadius(NativeDesign.radiusControl)
           .backgroundColor(this.approvalRisk() ?
             NativeDesign.danger(this.dark) : NativeDesign.accentStrong(this.dark))
@@ -472,13 +472,13 @@ export struct NativeInteraction {
           }
           Blank()
           Button('拒绝', { type: ButtonType.Normal }).id('question-reject')
-            .fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textPrimary(this.dark))
-            .height(NativeDesign.compactControl).borderRadius(NativeDesign.radiusControl)
+            .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textPrimary(this.dark))
+            .height(NativeDesign.hitTarget).borderRadius(NativeDesign.radiusControl)
             .backgroundColor(NativeDesign.field(this.dark)).enabled(!this.busy && !this.unconfirmed)
             .onClick((): void => { this.decide(question, false); })
           Button('允许', { type: ButtonType.Normal }).id('question-allow')
-            .fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textInverse(this.dark))
-            .height(NativeDesign.compactControl).borderRadius(NativeDesign.radiusControl)
+            .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textInverse(this.dark))
+            .height(NativeDesign.hitTarget).borderRadius(NativeDesign.radiusControl)
             .backgroundColor(NativeDesign.accentStrong(this.dark)).enabled(!this.busy && !this.unconfirmed)
             .onClick((): void => { this.decide(question, true); })
         }.width('100%').padding({ left: 8, right: 8, top: 4, bottom: 4 })
@@ -487,24 +487,24 @@ export struct NativeInteraction {
         Button({ type: ButtonType.Normal }) {
           DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact,
             color: NativeDesign.textSecondary(this.dark) })
-        }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
+        }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
           .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
           .enabled(this.index > 0 && !this.busy)
           .accessibilityText('上一题').onClick((): void => { this.move(this.index - 1); })
         Text((this.index + 1).toString() + ' / ' + this.frame.request.questions.length.toString())
-          .fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textTertiary(this.dark))
+          .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textTertiary(this.dark))
         Button({ type: ButtonType.Normal }) {
           DSHIcon({ glyph: 'chevron-right-outline', glyphSize: NativeDesign.glyphCompact,
             color: NativeDesign.textSecondary(this.dark) })
-        }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
+        }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
           .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
           .enabled(this.index < this.frame.request.questions.length - 1 && !this.busy)
           .accessibilityText('下一题').onClick((): void => { this.move(this.index + 1); })
         Blank()
         Row() {
           Text('跳过')
-            .fontSize(NativeDesign.fontCaption).fontColor(NativeDesign.textSecondary(this.dark))
-        }.height(NativeDesign.compactControl).padding({ left: 10, right: 10 })
+            .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textSecondary(this.dark))
+        }.height(NativeDesign.hitTarget).padding({ left: 10, right: 10 })
           .justifyContent(FlexAlign.Center)
           .id('question-skip')
           .borderRadius(NativeDesign.radiusControl)
@@ -516,9 +516,9 @@ export struct NativeInteraction {
             .color(NativeDesign.textInverse(this.dark))
           else Text(this.index < this.frame.request.questions.length - 1 ?
             '下一题' : '提交')
-            .fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium)
+            .fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium)
             .fontColor(NativeDesign.textInverse(this.dark))
-        }.height(NativeDesign.compactControl).padding({ left: 10, right: 10 })
+        }.height(NativeDesign.hitTarget).padding({ left: 10, right: 10 })
           .justifyContent(FlexAlign.Center)
           .id('question-submit')
           .borderRadius(NativeDesign.radiusControl)

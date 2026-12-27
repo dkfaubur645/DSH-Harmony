@@ -85,23 +85,22 @@ export struct NativeProcessView {
       Button({ type: ButtonType.Normal }) {
         Row({ space: 4 }) {
           DSHIcon({ glyph: 'think-outline', color: NativeDesign.textTertiary(this.dark), glyphSize: NativeDesign.glyphCompact })
-          Text('工作过程').fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium)
+          Text('工作过程').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium)
             .fontColor(NativeDesign.textSecondary(this.dark))
           if (this.message.detail && !this.expanded) {
-            Text('·').fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textTertiary(this.dark))
-            Text(this.message.detail).fontSize(NativeDesign.fontSection).layoutWeight(1).maxLines(1)
+            Text('·').fontSize(NativeDesign.fontCompact).fontColor(NativeDesign.textTertiary(this.dark))
+            Text(this.message.detail).fontSize(NativeDesign.fontCompact).layoutWeight(1).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .fontColor(NativeDesign.textTertiary(this.dark))
           } else {
             Blank().layoutWeight(1)
           }
           DSHIcon({ glyph: 'chevron-left-outline',
-            color: NativeDesign.textTertiary(this.dark), glyphSize: NativeDesign.glyphInline })
+            color: NativeDesign.textTertiary(this.dark), glyphSize: NativeDesign.glyphCompact })
             .rotate({ angle: this.expanded ? -90 : 180 })
             .animation(NativeMotion.disclosureParam())
         }.width('100%')
-      }.height(NativeDesign.compactControl).width('100%').padding({ left: 2, right: 2 })
-        .responseRegion({ x: 0, y: -7, width: '100%', height: NativeDesign.hitTarget })
+      }.height(NativeDesign.hitTarget).width('100%').padding({ left: 2, right: 2 })
         .backgroundColor(Color.Transparent)
         .accessibilityText(this.expanded ? '收起工作过程' : '展开工作过程')
         .onClick((): void => { this.toggle(); })

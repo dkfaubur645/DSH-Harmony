@@ -231,7 +231,7 @@ export struct NativeQueueDock {
       Column({ space: 4 }) {
         if (!this.running && this.canResume && this.items.some((item: NativeQueueItem): boolean => !item.pending)) {
           Button('继续队列', { type: ButtonType.Normal })
-            .id('queue-resume').height(NativeDesign.compactControl).fontSize(NativeDesign.fontCaption)
+            .id('queue-resume').height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCaption)
             .fontColor(NativeDesign.accent(this.dark)).backgroundColor(NativeDesign.field(this.dark))
             .enabled(!this.busyId && !this.editingId).onClick((): void => { this.resume(); })
         }
@@ -252,7 +252,7 @@ export struct NativeQueueDock {
                 .rotate({ angle: this.expanded() ? -90 : 90 })
                 .animation(NativeMotion.disclosureParam())
             }.width('100%')
-          }.width('100%').height(NativeDesign.compactControl).padding({ left: 8, right: 8 })
+          }.width('100%').height(NativeDesign.hitTarget).padding({ left: 8, right: 8 })
             .backgroundColor(Color.Transparent)
             .id('queue-expand').accessibilityText(this.expanded() ? '收起排队消息' : '展开排队消息')
             .onClick((): void => { this.toggleCollapsed(); })

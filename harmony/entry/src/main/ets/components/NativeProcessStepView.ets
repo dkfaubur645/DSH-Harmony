@@ -102,37 +102,36 @@ export struct NativeProcessStepView {
           DSHIcon({ glyph: nativeProcessIcon(this.message.role === 'tool' ?
             nativeToolCategory(this.message.toolName, this.message.args) : 'thinking'),
             color: NativeDesign.textTertiary(this.dark), glyphSize: NativeDesign.glyphCompact })
-          Text(this.message.label || nativeOperationLead(this.message)).fontSize(NativeDesign.fontSection)
+          Text(this.message.label || nativeOperationLead(this.message)).fontSize(NativeDesign.fontCompact)
             .fontWeight(FontWeight.Medium).maxLines(1)
             .fontColor(NativeDesign.textSecondary(this.dark))
           if (this.message.detail && !this.expanded) {
-            Text('·').fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textTertiary(this.dark))
-            Text(this.message.detail).fontSize(NativeDesign.fontSection).layoutWeight(1).maxLines(1)
+            Text('·').fontSize(NativeDesign.fontCompact).fontColor(NativeDesign.textTertiary(this.dark))
+            Text(this.message.detail).fontSize(NativeDesign.fontCompact).layoutWeight(1).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .fontColor(NativeDesign.textTertiary(this.dark))
           } else {
             Blank().layoutWeight(1)
           }
           if (this.diffAdded > 0 || this.diffRemoved > 0) {
-            Text('+' + this.diffAdded).fontSize(NativeDesign.fontMicro).fontWeight(FontWeight.Medium).maxLines(1)
+            Text('+' + this.diffAdded).fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium).maxLines(1)
               .fontColor(NativeDesign.success(this.dark))
-            Text('-' + this.diffRemoved).fontSize(NativeDesign.fontMicro).fontWeight(FontWeight.Medium).maxLines(1)
+            Text('-' + this.diffRemoved).fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium).maxLines(1)
               .fontColor(NativeDesign.danger(this.dark))
           }
           if (this.message.status === 'error' || this.message.status === 'interrupted') {
-            Text(this.message.status === 'error' ? '失败' : '已中断').fontSize(NativeDesign.fontMicro)
+            Text(this.message.status === 'error' ? '失败' : '已中断').fontSize(NativeDesign.fontCaption)
               .fontColor(this.message.status === 'error' ?
                 NativeDesign.danger(this.dark) : NativeDesign.warning(this.dark))
           }
           if (this.message.phase !== 'preparing') {
             DSHIcon({ glyph: 'chevron-left-outline',
-              color: NativeDesign.textTertiary(this.dark), glyphSize: NativeDesign.glyphInline })
+              color: NativeDesign.textTertiary(this.dark), glyphSize: NativeDesign.glyphCompact })
               .rotate({ angle: this.expanded ? -90 : 180 })
               .animation(NativeMotion.disclosureParam())
           }
         }.width('100%')
-      }.height(NativeDesign.compactControl).width('100%').padding({ left: 2, right: 2 })
-        .responseRegion({ x: 0, y: -7, width: '100%', height: NativeDesign.hitTarget })
+      }.height(NativeDesign.hitTarget).width('100%').padding({ left: 2, right: 2 })
         .backgroundColor(Color.Transparent).enabled(this.message.phase !== 'preparing')
         .accessibilityText((this.expanded ? '收起' : '展开') +
           (this.message.label || nativeOperationLead(this.message)))
