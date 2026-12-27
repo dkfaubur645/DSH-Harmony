@@ -88,7 +88,9 @@ export struct NativeWorkspacePicker {
               Row({ space: 8 }) {
                 Text(this.sessions.find((row: NativeSession) => row.id === id)?.title || '未命名会话')
                   .fontSize(NativeDesign.fontCompact).layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-                Button('恢复', { type: ButtonType.Normal }).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).enabled(!this.busy)
+                Button('恢复', { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
+                  .padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent).fontColor(NativeDesign.accent(this.dark))
+                  .fontSize(NativeDesign.fontSection).enabled(!this.busy)
                   .onClick(() => { this.command(JSON.stringify({ operation: 'unarchive', sessionId: id })); })
               }.width('100%').padding(6)
             }, (id: string) => id)
@@ -110,7 +112,9 @@ export struct NativeWorkspacePicker {
               if (this.editingId === workspace.workspaceId) {
                 Row({ space: 6 }) {
                   TextInput({ text: this.title }).fontSize(NativeDesign.fontCompact).height(NativeDesign.hitTarget).layoutWeight(1).onChange((value: string) => { this.title = value; })
-                  Button('保存').height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).enabled(!this.busy && this.title.trim().length > 0)
+                  Button('保存', { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
+                  .padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent).fontColor(NativeDesign.accent(this.dark))
+                  .fontSize(NativeDesign.fontSection).enabled(!this.busy && this.title.trim().length > 0)
                     .onClick(() => { this.command(JSON.stringify({ operation: 'workspaceRename', workspaceId: this.editingId, title: this.title.trim() })); })
                 }.padding(6)
               }

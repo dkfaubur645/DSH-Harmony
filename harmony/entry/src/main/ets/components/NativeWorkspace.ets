@@ -3979,6 +3979,7 @@ export struct NativeWorkspace {
             .fontColor(this.secondaryText()).layoutWeight(1)
           Button('重新连接', { type: ButtonType.Normal })
             .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection)
+            .backgroundColor(Color.Transparent).fontColor(this.accentColor()).padding({ left: 8, right: 8 })
             .id('stream-retry').onClick((): void => { this.retryStream(); })
         }.width('100%').padding({ left: 10, right: 10 })
           .backgroundColor(this.selectionSurface()).borderRadius(NativeDesign.radiusControl)

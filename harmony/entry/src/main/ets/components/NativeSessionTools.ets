@@ -113,6 +113,14 @@ export struct NativeSessionTools {
       .borderRadius(NativeDesign.radiusRow).backgroundColor(Color.Transparent)
       .fontColor(NativeDesign.textPrimary(this.dark)).enabled(!this.busy).onClick(action)
   }
+  @Builder
+  private textAction(label: string, enabled: boolean, action: () => void) {
+    Button(label, { type: ButtonType.Normal })
+      .height(NativeDesign.hitTarget).padding({ left: 8, right: 8 }).backgroundColor(Color.Transparent)
+      .fontColor(label === '移除' ? NativeDesign.danger(this.dark) : NativeDesign.accent(this.dark))
+      .fontSize(NativeDesign.fontCompact).enabled(enabled).onClick(action)
+  }
+
   build() {
     if (this.page === 'jobs' || this.page === 'jobDetail') {
       NativeJobSurface({ client: this.client, sessionId: this.sessionId, sessionTitle: this.sessionTitle,
@@ -160,16 +168,25 @@ export struct NativeSessionTools {
             }, (effort: NativeModelEffort) => effort.id)
           } else if (this.page === 'queueEdit') {
             TextArea({ text: this.editingText }).height(140).fontSize(NativeDesign.fontBody).onChange((value: string) => { this.editingText = value; })
-            Button('保存').height(NativeDesign.hitTarget).enabled(!this.busy && !!this.editingText.trim()).onClick(() => { this.mutateQueue(this.editingId, 'edit'); })
+            this.textAction('保存', !this.busy && !!this.editingText.trim(),
+              (): void => { this.mutateQueue(this.editingId, 'edit'); })
           } else if (this.page === 'queue') {
             if (!this.queue.length) { Text('没有排队消息').fontSize(NativeDesign.fontCompact).padding(12) }
             ForEach(this.queue, (item: QueueItem) => {
               Column({ space: 8 }) {
                 Text(item.content.filter((part: Part) => part.type === 'text').map((part: Part) => part.text).join('\n') || '包含附件').fontSize(NativeDesign.fontCompact).maxLines(5).textOverflow({ overflow: TextOverflow.Ellipsis })
                 Row({ space: 8 }) {
-                  if (item.content.every((part: Part) => part.type === 'text')) { Button('编辑').height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).enabled(!this.busy).onClick(() => { this.editingId = item.id; this.editingText = item.content.map((part: Part) => part.text).join('\n'); this.pane('queueEdit'); }) }
-                  if (this.running) { Button('立即干预').height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).enabled(!this.busy).onClick(() => { this.mutateQueue(item.id, 'steer'); }) }
-                  Button('移除').height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).enabled(!this.busy).onClick(() => { this.mutateQueue(item.id, 'remove'); })
+                  if (item.content.every((part: Part) => part.type === 'text')) {
+                    this.textAction('编辑', !this.busy, (): void => {
+                      this.editingId = item.id;
+                      this.editingText = item.content.map((part: Part) => part.text).join('');
+                      this.pane('queueEdit');
+                    })
+                  }
+                  if (this.running) {
+                    this.textAction('立即干预', !this.busy, (): void => { this.mutateQueue(item.id, 'steer'); })
+                  }
+                  this.textAction('移除', !this.busy, (): void => { this.mutateQueue(item.id, 'remove'); })
                 }
               }.padding(10).width('100%').alignItems(HorizontalAlign.Start)
                 .borderRadius(NativeDesign.radiusRow).backgroundColor(NativeDesign.field(this.dark))
@@ -177,7 +194,12 @@ export struct NativeSessionTools {
           }
         }.width('100%').alignItems(HorizontalAlign.Start)
       }.layoutWeight(1).width('100%').align(Alignment.Top)
-      if (this.error) { Row() { Text(this.error).fontSize(NativeDesign.fontSection).layoutWeight(1); Button('重试').height(NativeDesign.hitTarget).onClick(() => { this.refresh(); }) }.width('100%') }
+      if (this.error) {
+        Row() {
+          Text(this.error).fontSize(NativeDesign.fontSection).layoutWeight(1)
+          this.textAction('重试', !this.busy, (): void => { this.refresh(); })
+        }.width('100%')
+      }
     }.padding(12).width('100%').height('100%').backgroundColor(NativeDesign.base(this.dark))
       .foregroundColor(NativeDesign.textPrimary(this.dark))
   }

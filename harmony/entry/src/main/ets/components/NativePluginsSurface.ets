@@ -1,3 +1,4 @@
+import { NativeActionLabel } from './NativeActionLabel';
 import { NativeHarnessClient, NativeHttpError } from '../services/NativeHarnessClient';
 import { NativeAdminClient } from '../services/NativeAdminClient';
 import { StoreShowcaseClient } from '../services/StoreShowcaseClient';
@@ -212,6 +213,10 @@ export struct NativePluginsSurface {
   }
 
   private back(): void {
+    if (this.installing || this.inspecting) {
+      this.getUIContext().getPromptAction().showToast({ message: '正在处理，请稍候', duration: 1200 });
+      return;
+    }
     if (this.page === 'root') {
       this.onClose();
       return;
@@ -294,7 +299,7 @@ export struct NativePluginsSurface {
   }
 
   private async install(approvedBuilds: string[] = []): Promise<void> {
-    if (this.installing || !this.installSpec.trim()) return;
+    if (this.installing || this.inspecting || !this.installSpec.trim()) return;
     this.installing = true;
     this.actionError = '';
     try {
@@ -404,8 +409,9 @@ export struct NativePluginsSurface {
       if (this.refreshing) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(this.accent())
       if (actionLabel) {
         Button(actionLabel, { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
-          .padding({ left: 12, right: 12 }).fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(NativeDesign.accentSurface(this.dark)).fontColor(this.accent()).onClick(action)
+          .constraintSize({ minWidth: NativeDesign.hitTarget }).padding({ left: 6, right: 6 })
+          .fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium)
+          .backgroundColor(Color.Transparent).fontColor(this.accent()).onClick(action)
       }
     }.width('100%').height(NativeDesign.headerHeight)
   }
@@ -414,7 +420,7 @@ export struct NativePluginsSurface {
   private searchField() {
     Row({ space: 8 }) {
       DSHIcon({ glyph: 'search-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.tertiaryText() })
-      TextInput({ text: this.query, placeholder: '搜索插件或组件' })
+      TextInput({ text: this.query, placeholder: '搜索插件或组件' }).id('plugin-search')
         .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontBody).padding(0)
         .backgroundColor(Color.Transparent).fontColor(this.primaryText())
         .placeholderColor(this.tertiaryText())
@@ -482,11 +488,10 @@ export struct NativePluginsSurface {
               .onChange((isOn: boolean): void => { this.toggleBundle(bundle); })
           }
         } else if (!bundle.installed && bundle.installSpec) {
-          Button('添加', { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
-            .id('plugin-install-' + bundle.name)
-            .fontSize(NativeDesign.fontCompact).padding({ left: 10, right: 10 })
-            .borderRadius(NativeDesign.radiusControl)
-            .backgroundColor(this.selectedSurface()).fontColor(this.accent())
+          Button({ type: ButtonType.Normal }) {
+            NativeActionLabel({ label: '添加', tone: 'tint' })
+          }.height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+            .id('plugin-install-' + bundle.name).accessibilityText('添加 ' + nativePluginTitle(bundle))
             .onClick((): void => {
               this.openInstall(bundle.installSpec);
             })
@@ -572,13 +577,22 @@ export struct NativePluginsSurface {
           LoadingProgress().width(NativeDesign.spinnerPage).height(NativeDesign.spinnerPage).color(this.accent())
           Text('正在读取插件').fontSize(NativeDesign.fontSection).fontColor(this.secondaryText())
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
-      } else if (!this.loading && !this.inventory.bundles.length) {
+      } else if (!this.loading && this.query.trim() && !this.installedBundles().length &&
+        !this.availableBundles().length && !this.filteredEntries().length) {
+        Column({ space: 8 }) {
+          Text('没有匹配的插件或组件').fontSize(NativeDesign.fontBody).fontColor(this.secondaryText())
+          Button('清除搜索', { type: ButtonType.Normal }).id('plugin-search-reset')
+            .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontBody)
+            .backgroundColor(Color.Transparent).fontColor(this.accent())
+            .onClick((): void => { this.query = ''; })
+        }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+      } else if (!this.loading && !this.inventory.bundles.length && !this.error) {
         Column({ space: 12 }) {
           DSHIcon({ glyph: 'code-outline', glyphSize: NativeDesign.glyphHero, color: this.tertiaryText() })
           Text('还没有可显示的插件').fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).fontColor(this.primaryText())
           Button('安装插件', { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
-            .padding({ left: 16, right: 16 }).borderRadius(NativeDesign.radiusControl)
-            .backgroundColor(this.accent()).fontColor(NativeDesign.textInverse(this.dark))
+            .padding({ left: 8, right: 8 }).fontSize(NativeDesign.fontBody)
+            .backgroundColor(Color.Transparent).fontColor(this.accent())
             .onClick((): void => { this.openInstall(); })
         }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
       } else {
@@ -778,10 +792,10 @@ export struct NativePluginsSurface {
               .width('100%').padding(12)
           }
           if (this.selected.removable) {
-            Button('移除插件', { type: ButtonType.Normal }).width('100%')
+            Button('移除插件', { type: ButtonType.Normal }).alignSelf(ItemAlign.Center)
               .id('plugin-remove')
               .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
-              .backgroundColor(NativeDesign.dangerSurface(this.dark)).fontColor(this.danger())
+              .backgroundColor(Color.Transparent).fontColor(this.danger())
               .enabled(!this.isBusy('remove:' + this.selected.name))
               .onClick((): void => { this.confirmRemove(); })
           }
@@ -798,15 +812,11 @@ export struct NativePluginsSurface {
   @Builder
   private installPage() {
     Column({ space: 10 }) {
-      this.pageHeader('添加插件', this.inspection?.status === 'accepted' ? '安装' : '检查',
-        (): void => {
-          if (this.inspection?.status === 'accepted') this.install();
-          else this.inspectInstall();
-        })
+      this.pageHeader('添加插件')
       this.errorNotice()
       Text('包名').fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium).width('100%').fontColor(this.secondaryText())
       TextInput({ text: this.installSpec, placeholder: '包名、Git 地址或本地路径' })
-        .id('plugin-install-spec')
+        .id('plugin-install-spec').enabled(!this.inspecting && !this.installing)
         .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
         .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
         .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
@@ -819,21 +829,19 @@ export struct NativePluginsSurface {
           this.noticeVisible = false;
         })
       Row({ space: 8 }) {
-        Button(this.inspecting ? '检查中…' : '检查安装源', { type: ButtonType.Normal })
-          .id('plugin-install-inspect')
-          .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection)
-          .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-          .fontColor(this.primaryText()).enabled(!this.inspecting && !!this.installSpec.trim())
+        Button({ type: ButtonType.Normal }) {
+          NativeActionLabel({ label: this.inspecting ? '检查中…' : '检查安装源',
+            tone: this.inspection?.status === 'accepted' ? 'secondary' : 'primary' })
+        }.id('plugin-install-inspect').height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+          .enabled(!this.inspecting && !this.installing && !!this.installSpec.trim())
           .onClick((): void => { this.inspectInstall(); })
         if (this.inspection?.status === 'accepted') {
-          Button(this.installing ? '安装中…' : '安装', { type: ButtonType.Normal })
-            .id('plugin-install-confirm')
-            .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection)
-            .borderRadius(NativeDesign.radiusControl).backgroundColor(this.accent())
-            .fontColor(NativeDesign.textInverse(this.dark))
-            .enabled(!this.installing).onClick((): void => { this.install(); })
+          Button({ type: ButtonType.Normal }) {
+            NativeActionLabel({ label: this.installing ? '安装中…' : '安装', tone: 'primary' })
+          }.id('plugin-install-confirm').height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+            .enabled(!this.installing && !this.inspecting).onClick((): void => { this.install(); })
         }
-      }.width('100%')
+      }.width('100%').justifyContent(FlexAlign.End)
       if (this.inspection?.status === 'accepted') {
         Column({ space: 5 }) {
           Text(this.inspection.name || '待确认插件').fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium)

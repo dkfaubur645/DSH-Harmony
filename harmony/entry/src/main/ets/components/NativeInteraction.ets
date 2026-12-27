@@ -1,3 +1,4 @@
+import { NativeActionLabel } from './NativeActionLabel';
 import { NativeHarnessClient } from '../services/NativeHarnessClient';
 import { NativeFrame, NativeQuestion, NativeOption } from '../services/NativeSessionModel';
 import { nativeStructuredText } from '../services/NativeInteractionFormat';
@@ -320,29 +321,20 @@ export struct NativeInteraction {
       }.width('100%').constraintSize({ maxHeight: 220 }).scrollBar(BarState.Auto)
         .edgeEffect(EdgeEffect.None).padding(12)
       Row({ space: 8 }) {
+        Blank()
         Button({ type: ButtonType.Normal }) {
-          Text('拒绝').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium)
-        }.layoutWeight(1).height(NativeDesign.hitTarget)
-          .borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(NativeDesign.field(this.dark))
-          .fontColor(NativeDesign.textPrimary(this.dark))
-          .border({ width: 0.5, color: NativeDesign.border(this.dark) })
+          NativeActionLabel({ label: '拒绝', tone: 'secondary' })
+        }.height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
           .id('approval-reject')
           .enabled(!this.busy && !this.unconfirmed)
           .onClick((): void => { this.submit('rejected'); })
         Button({ type: ButtonType.Normal }) {
-          if (this.busy) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline)
-            .color(NativeDesign.textInverse(this.dark))
-          else Text('允许一次').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium)
-        }.layoutWeight(1).height(NativeDesign.hitTarget)
-          .borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(this.approvalRisk() ?
-            NativeDesign.danger(this.dark) : NativeDesign.accentStrong(this.dark))
-          .fontColor(NativeDesign.textInverse(this.dark))
+          NativeActionLabel({ label: '允许一次', tone: this.approvalRisk() ? 'risk' : 'primary', busy: this.busy })
+        }.height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
           .id('approval-allow-once')
           .enabled(!this.busy && !this.unconfirmed)
           .onClick((): void => { this.submit('allowed-once'); })
-      }.width('100%').padding({ left: 12, right: 12, bottom: 8 })
+      }.width('100%').padding({ left: 12, right: 12, bottom: 6 })
     }.width('100%').borderRadius(NativeDesign.radiusGroup).clip(true)
       .backgroundColor(NativeDesign.overlay(this.dark))
       .border({ width: 0.5, color: NativeDesign.border(this.dark) })
@@ -471,58 +463,51 @@ export struct NativeInteraction {
               .onClick((): void => { this.engage(); this.remember = !this.remember; })
           }
           Blank()
-          Button('拒绝', { type: ButtonType.Normal }).id('question-reject')
-            .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textPrimary(this.dark))
-            .height(NativeDesign.hitTarget).borderRadius(NativeDesign.radiusControl)
-            .backgroundColor(NativeDesign.field(this.dark)).enabled(!this.busy && !this.unconfirmed)
+          Button({ type: ButtonType.Normal }) {
+            NativeActionLabel({ label: '拒绝', tone: 'secondary' })
+          }.height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+            .id('question-reject')
+            .enabled(!this.busy && !this.unconfirmed)
             .onClick((): void => { this.decide(question, false); })
-          Button('允许', { type: ButtonType.Normal }).id('question-allow')
-            .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textInverse(this.dark))
-            .height(NativeDesign.hitTarget).borderRadius(NativeDesign.radiusControl)
-            .backgroundColor(NativeDesign.accentStrong(this.dark)).enabled(!this.busy && !this.unconfirmed)
+          Button({ type: ButtonType.Normal }) {
+            NativeActionLabel({ label: '允许', tone: 'primary' })
+          }.height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+            .id('question-allow')
+            .enabled(!this.busy && !this.unconfirmed)
             .onClick((): void => { this.decide(question, true); })
         }.width('100%').padding({ left: 8, right: 8, top: 4, bottom: 4 })
       } else {
       Row({ space: 6 }) {
-        Button({ type: ButtonType.Normal }) {
-          DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact,
-            color: NativeDesign.textSecondary(this.dark) })
-        }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
-          .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
-          .enabled(this.index > 0 && !this.busy)
-          .accessibilityText('上一题').onClick((): void => { this.move(this.index - 1); })
-        Text((this.index + 1).toString() + ' / ' + this.frame.request.questions.length.toString())
-          .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textTertiary(this.dark))
-        Button({ type: ButtonType.Normal }) {
-          DSHIcon({ glyph: 'chevron-right-outline', glyphSize: NativeDesign.glyphCompact,
-            color: NativeDesign.textSecondary(this.dark) })
-        }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
-          .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
-          .enabled(this.index < this.frame.request.questions.length - 1 && !this.busy)
-          .accessibilityText('下一题').onClick((): void => { this.move(this.index + 1); })
+        if (this.frame.request.questions.length > 1) {
+          Button({ type: ButtonType.Normal }) {
+            DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact,
+              color: NativeDesign.textSecondary(this.dark) })
+          }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
+            .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
+            .enabled(this.index > 0 && !this.busy)
+            .accessibilityText('上一题').onClick((): void => { this.move(this.index - 1); })
+          Text((this.index + 1).toString() + ' / ' + this.frame.request.questions.length.toString())
+            .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textTertiary(this.dark))
+          Button({ type: ButtonType.Normal }) {
+            DSHIcon({ glyph: 'chevron-right-outline', glyphSize: NativeDesign.glyphCompact,
+              color: NativeDesign.textSecondary(this.dark) })
+          }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
+            .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
+            .enabled(this.index < this.frame.request.questions.length - 1 && !this.busy)
+            .accessibilityText('下一题').onClick((): void => { this.move(this.index + 1); })
+        }
         Blank()
-        Row() {
-          Text('跳过')
-            .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textSecondary(this.dark))
-        }.height(NativeDesign.hitTarget).padding({ left: 10, right: 10 })
-          .justifyContent(FlexAlign.Center)
+        Button({ type: ButtonType.Normal }) {
+          NativeActionLabel({ label: '跳过', tone: 'secondary' })
+        }.height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
           .id('question-skip')
-          .borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(NativeDesign.field(this.dark))
           .accessibilityText('跳过')
           .enabled(!this.busy && !this.unconfirmed).onClick((): void => { this.skipQuestion(); })
-        Row() {
-          if (this.busy) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline)
-            .color(NativeDesign.textInverse(this.dark))
-          else Text(this.index < this.frame.request.questions.length - 1 ?
-            '下一题' : '提交')
-            .fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium)
-            .fontColor(NativeDesign.textInverse(this.dark))
-        }.height(NativeDesign.hitTarget).padding({ left: 10, right: 10 })
-          .justifyContent(FlexAlign.Center)
+        Button({ type: ButtonType.Normal }) {
+          NativeActionLabel({ label: this.index < this.frame.request.questions.length - 1 ? '下一题' : '提交',
+            tone: 'primary', busy: this.busy })
+        }.height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
           .id('question-submit')
-          .borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(NativeDesign.accentStrong(this.dark))
           .accessibilityText(this.index < this.frame.request.questions.length - 1 ?
             '下一题' : '提交')
           .enabled(!this.busy && !this.unconfirmed && this.answered(this.answerFor(question.id)))

@@ -1,3 +1,4 @@
+import { NativeActionLabel } from './NativeActionLabel';
 import { NativeDesign } from '../services/NativeDesign';
 import { NativeHarnessClient } from '../services/NativeHarnessClient';
 import { NativeSession, NativeWorkspaceSnapshot } from '../services/NativeSessionModel';
@@ -123,12 +124,10 @@ export struct NativeSessionSearchPane {
 
   @Builder
   private scopeButton(scope: string, label: string) {
-    Button(label, { type: ButtonType.Normal })
-      .id('session-search-' + scope)
-      .layoutWeight(1).height(NativeDesign.hitTarget).padding(0)
-      .fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
-      .backgroundColor(this.scope === scope ? NativeDesign.selection(this.dark) : Color.Transparent)
-      .fontColor(this.scope === scope ? NativeDesign.accent(this.dark) : NativeDesign.textSecondary(this.dark))
+    Button({ type: ButtonType.Normal }) {
+      NativeActionLabel({ label: label, tone: this.scope === scope ? 'tint' : 'secondary' })
+    }.id('session-search-' + scope).accessibilityText(label + (this.scope === scope ? '，已选' : ''))
+      .layoutWeight(1).height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
       .onClick((): void => {
         if (this.scope === scope) return;
         this.scope = scope;
