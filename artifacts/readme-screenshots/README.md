@@ -17,3 +17,8 @@ store name:
 
 Only the brand name and in-app display name differ from the AppGallery set; the
 Mock content, captions and taglines must stay identical between the two.
+
+`README.md` and `README.en.md` load the curated `final/appgallery-*` sheets
+through jsDelivr with the repository tag `v0.5.0` pinned in the URL. When the
+artwork or documentation tag changes, update the pinned tag in both root
+README files.

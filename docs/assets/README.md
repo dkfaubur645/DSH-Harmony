@@ -12,6 +12,10 @@ These files are used only by the repository landing pages.
 Use explicit `width` and `height` attributes in Markdown HTML so the artwork
 does not expand beyond the product introduction. Keep the originals intact.
 
+The root README files load these assets through jsDelivr with the repository
+tag `v0.5.0` pinned in the URL. When artwork or the documentation tag changes,
+update the pinned tag in both `README.md` and `README.en.md`.
+
 The DSH Harmony mark is the app icon. The DeepSeek mark comes from Simple Icons
 (CC0). The Huawei AppGallery icon is the public-domain
 [Huawei AppGallery.svg](https://commons.wikimedia.org/wiki/File:Huawei_AppGallery.svg)
