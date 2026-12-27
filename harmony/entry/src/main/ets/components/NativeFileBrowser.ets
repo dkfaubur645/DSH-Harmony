@@ -98,8 +98,8 @@ export struct NativeFileBrowser {
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
     const scope = this.client.cacheKey();
     if (preserveContent) {
+      // Until the listing arrives, entries still belong to the visible directory.
       this.navigating = true;
-      this.navigationPath = requested;
     } else {
       this.loading = true;
     }
@@ -152,6 +152,7 @@ export struct NativeFileBrowser {
         await NativeWorkspaceCache.removeEntry(
           context, scope, this.client.fileCacheSession(this.sessionId), requested, true, false);
       }
+      if (!this.mounted || generation !== this.requestGeneration) return false;
       if (preserveContent) {
         this.navigationPath = previousPath;
         this.displayPath = previousDisplayPath;
@@ -185,7 +186,11 @@ export struct NativeFileBrowser {
     if (!this.previewPath && requested === this.navigationPath) return;
     this.history.push(this.currentEntry().kind, this.currentEntry().path);
     this.previewPath = '';
-    if (!await this.load(requested)) this.history.pop();
+    const previous = this.history.peek();
+    const pending = this.load(requested);
+    const generation = this.requestGeneration;
+    if (!await pending && this.mounted && generation === this.requestGeneration &&
+      this.history.peek() === previous) this.history.pop();
   }
   private async chooseMatch(entry: NativeFileMatch, input: NativeFileSearchInput): Promise<void> {
     if (!this.search || entry.type === 'other') return;
@@ -427,6 +432,12 @@ export struct NativeFileBrowser {
                 .fontColor(NativeDesign.textTertiary(this.dark))
             }
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          if (entry.type === 'directory') {
+            Stack() {
+              DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact,
+                color: NativeDesign.textTertiary(this.dark) }).rotate({ angle: 180 })
+            }.width(NativeDesign.hitTarget)
+          }
         }.width('100%')
       }.layoutWeight(1).height(NativeDesign.standardRow).padding(0).borderRadius(0)
         .backgroundColor(Color.Transparent)
@@ -435,12 +446,7 @@ export struct NativeFileBrowser {
         .accessibilityText(entry.name + '，' + entry.type)
         .id('file-entry-' + entry.name)
         .onClick(() => { this.open(entry); })
-      if (entry.type === 'directory') {
-        Stack() {
-          DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact,
-            color: NativeDesign.textTertiary(this.dark) }).rotate({ angle: 180 })
-        }.width(NativeDesign.hitTarget)
-      } else if (entry.type === 'file') {
+      if (entry.type === 'file') {
         Button({ type: ButtonType.Normal }) {
           if (this.downloadingFile === this.child(entry)) {
             LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(NativeDesign.accent(this.dark))

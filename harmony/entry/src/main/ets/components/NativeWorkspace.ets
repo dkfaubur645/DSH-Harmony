@@ -1340,7 +1340,10 @@ export struct NativeWorkspace {
     if (this.workspaces.archivedSessionIds.includes(id)) throw new Error('归档状态未同步');
   }
   private setDrawerState(open: boolean): void {
-    if (!open) this.closeSessionSearch();
+    if (!open) {
+      this.closeSessionSearch();
+      this.moreOpen = false;
+    }
     this.drawerFollowing = false;
     this.drawerTranslation = open ? 0 : -this.mobileDrawerWidth();
     this.showSessions = open;
@@ -1477,9 +1480,7 @@ export struct NativeWorkspace {
       this.drawerSettleTimer = setTimeout((): void => {
         if (!this.mounted) return;
         if (dismiss) {
-          this.closeSessionSearch();
-          this.showSessions = false;
-          this.drawerTranslation = -width;
+          this.setDrawerState(false);
         }
         this.drawerFollowing = false;
         this.navigationChanged();
@@ -3029,8 +3030,7 @@ export struct NativeWorkspace {
     finally { this.loading = false; }
   }
   private async send(): Promise<void> {
-    if (this.sending || (!this.draft.trim() && !this.attachments.length) || !this.selected ||
-        this.uncertain || !this.attachmentsReady() || !this.currentSubagentInputEnabled()) return;
+    if (!this.selected || !this.composerCanSend()) return;
     const id = this.selected; const text = this.draft; const attachmentSnapshot = this.attachments.slice();
     const mode = this.client.hostSettings.chat().busyEnter;
     const expectQueuedEcho = this.running;
@@ -4217,8 +4217,8 @@ export struct NativeWorkspace {
           .onClick(this.onCompatibility)
       }
       if (this.uncertain) {
-        Button(this.activeAddress.kind === 'subagent' ? '子会话发送未确认 · 检查后可修改，原文仅核对回执' :
-          '发送结果未确认 · 已检查会话，允许再次发送', { type: ButtonType.Normal })
+        Button(this.activeAddress.kind === 'subagent' ? '子会话发送未确认 · 点此解锁，原文仅核对回执' :
+          '发送未确认 · 请先核对会话，再点此解锁发送', { type: ButtonType.Normal })
           .id('queue-retry-unlock')
           .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCaption)
           .backgroundColor(Color.Transparent).fontColor(this.secondaryText())
