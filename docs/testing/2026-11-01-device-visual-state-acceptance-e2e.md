@@ -226,7 +226,24 @@ Local evidence under `.artifacts/uiux-review/mobile-f767684/`. The 35 paired sce
 | Plugins, automation | Install target and task height passed both themes. | Toggle, install, filters, editing and errors pending. |
 | Launch | Confirm height passed both themes. | Confirmation, reduced motion, login and Back pending. |
 
+## Mobile flow review · 2026-12-27
+
+[Interaction specification](../specs/2026-12-27-mobile-flows.md). API 26 HBN-AL80, portrait, system default font, Mock Release f14a8c9, SHA-256
+`F8C6467BEE6B81ADDD7F2B58BEF6988363BF1A6043C676BC408C97B86D5C9C2C`.
+Local evidence relative to .artifacts/uiux-review/ is listed below. The 17 targeted captures in flows-f14a8c9/raw/ and driver steps are separate from the historic DSH04 matrix.
+
+| ID | Scope | Evidence and result |
+| --- | --- | --- |
+| UX-01 | Automation new task, rule chooser, weekday, system Back, keep, discard with header Back, reset empty results | Passed light. flows-final/flows/mobile-flows-20261227-180054/ from device-ui-mobile-flows-e2e.ps1 |
+| UX-02 | Automation conflict, target change, cancel replacement, reload latest, save disabled until reload | Passed dark, same driver. Failure during reload and real concurrent writes pending |
+| UX-03 | Plugin search miss and clear, directory trailing arrow and Back, swipe drawer closed and reopen | Passed dark plugins, light browser and dark drawer, same driver |
+| UX-04 | Create with typed title and prompt, save, edit interval to daily and save again | Passed light, flows-f14a8c9/save/ ready, saved, daily, updated. StoreShowcaseClient initializes scheduledAt to now. No execution-time assertion |
+| UX-05 | Approval and single question | Passed dark allow-once dismissal and light choice and submit dismissal, flows-f14a8c9/save/ approval, allowed, chosen, submitted |
+| UX-06 | Compact labels and remaining surfaces | Partial. Both themes captured for task list, editor, detail, plugins, approval and question. Dark captures for automation empty/conflict, session search, file browser and unavailable child. Session tools and workspace picker actions, plugin install/retry/remove, send uncertainty and reconnect pending on this HAP |
+
 ## Remaining device checks
+
+- UX-01 through UX-06 need maximum font, narrow/landscape, reduced motion/transparency and API 23 opaque fallback coverage. Real Host timings, reconnect and multi-client conflict handling are pending. The original 196 cases have not all been rerun on this HAP.
 
 - Mobile layout review remains partial for all surfaces above. Check API 23 opaque fallback, maximum font, narrow/landscape, reduced motion/transparency, real Host and the rest of the Mock matrix on a matching build.
 
