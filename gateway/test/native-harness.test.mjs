@@ -175,6 +175,11 @@ async function setup(t, options = {}) {
         { name: 'file.txt', type: 'file', size: 7 },
         { name: 'socket', type: 'other' }
       ], truncated: false };
+    } else if (value.method === 'workspaceFiles/search') {
+      result = options.searchResult ?? {
+        matches: [{ path: 'docs', type: 'directory' }, { path: 'docs/a.md', type: 'file', extra: 'ignored' }],
+        truncated: false, incomplete: true
+      };
     } else if (value.method === 'workspaceFiles/readBytes') {
       const bytes = options.emptyReadBytes ? [] : [0, 1, 2, 255, 65, 66, 67];
       const form = new FormData();
@@ -337,6 +342,17 @@ async function setup(t, options = {}) {
       ws.on('message',raw=>{
         const frame=JSON.parse(raw); openings.push(frame);
         assert.equal(frame.type,'open');
+        if (frame.endpoint === 'session/searchStream') {
+          for (const value of options.searchFrames?.shift() || []) {
+            ws.send(JSON.stringify({type:'item',streamId:frame.streamId,value}));
+          }
+          return;
+        }
+        if (frame.endpoint === 'job/list') {
+          assert.deepEqual(frame.payload, { args: { request: { sessionId: 'session' } } });
+          ws.send(JSON.stringify({type:'item',streamId:frame.streamId,value:options.jobFrames.shift()}));
+          return;
+        }
         if (frame.endpoint === 'workspace/follow') {
           assert.deepEqual(frame.payload,{args:{}});
           ws.send(JSON.stringify({type:'item',streamId:frame.streamId,value:{type:'baseline',value:{items:[
@@ -587,6 +603,69 @@ test('modern Harness control stream replaces removed per-session observers witho
     blocks: [{ kind: 'text', text: 'queued from control' }]
   }]);
   ws.close();
+});
+
+test('jobList keeps active jobs ahead of the newest 200 completed jobs before truncation', async () => {
+  const {jobSnapshot} = await import('../src/native-jobs.mjs');
+  const ended = Array.from({ length:200 }, (_, i) => ({
+    id:'finished-' + i, status:'completed', startedAt:1000 + i, output:{earliest:0,total:0}
+  }));
+  const running = {...ended[0], id:'active', startedAt:1, status:'running'};
+  const value = jobSnapshot({type:'rows',jobs:ended.concat([running])},'session');
+  assert.equal(value.truncated,true);
+  assert.equal(value.jobs.length,200);
+  assert.equal(value.jobs[0].id,'active');
+  assert.equal(value.jobs[1].id,'finished-199');
+  assert.equal(value.jobs.at(-1).id,'finished-1');
+  const stopping = {...running, id:'stopping', status:'stopping', startedAt:2};
+  assert.equal(jobSnapshot({type:'rows',jobs:[running,stopping]},'session').jobs[0].id,'stopping');
+  assert.throws(() => jobSnapshot({type:'rows',jobs:[running,running]},'session'),/Invalid job row/);
+});
+
+test('jobList scopes the mux read, returns only the current snapshot and drops private fields', async t => {
+  const base = { id:'bash-first', kind:'bash', label:'checks', status:'running', owner:'session',
+    startedAt:1000, progress:'1/2', output:{ earliest:10,total:42,spillPaths:['hidden'] } };
+  const {call, openings} = await setup(t, {jobFrames:[
+    { type:'rows', jobs:[base, {...base, id:'second', owner:'other'}, {...base, id:'third',attached:true},
+      {...base,id:'shared', owner:undefined, status:'completed', exitCode:0,finishedAt:1250}] },
+    { type:'rows', jobs:[] }, { type:'output',chunks:[] }
+  ]});
+  const operation = data => call('/pocket/api/native/operation', {operation:'jobList',...data});
+  assert.equal((await operation({})).status,400);
+  const first = await operation({sessionId:'session', endpoint:'ignored', request:{sessionId:'other'}});
+  assert.equal(first.status,200);
+  assert.doesNotMatch(first.text,/spillPaths|hidden|other|attached/);
+  const {jobs} = JSON.parse(first.text);
+  assert.deepEqual(jobs.map(job => [job.id,job.unowned]), [['bash-first',false],['shared',true]]);
+  assert.equal(jobs[0].totalBytes,42);
+  assert.equal(jobs[0].earliestBytes,10);
+  assert.equal(jobs[1].exitCode,0);
+  assert.deepEqual(JSON.parse((await operation({sessionId:'session'})).text),{jobs:[],truncated:false});
+  assert.equal((await operation({sessionId:'session'})).status,502);
+  assert.deepEqual(openings.map(frame => frame.endpoint),['job/list','job/list','job/list']);
+});
+
+test('native session search aggregates bounded mux frames and rejects strict input before opening a stream', async t => {
+  const match = (id, snippet = 'a needle') => ({
+    sessionId:id,title:'Match',field:'response',snippet,highlights:[{start:2,end:8}]
+  });
+  const {call,openings} = await setup(t, {searchFrames: [[
+    {type:'matches',items:[match('first'),match('second')]},
+    {type:'matches',items:[match('second'),match('third','another needle')]},
+    {type:'done',available:true,complete:false,hasMore:true,progress:{state:'indexing'}}
+  ]]});
+  const route='/pocket/api/native/search';
+  const query=' '+'x'.repeat(500)+' ';
+  const response=await call(route,{query,archived:'include'});
+  assert.equal(response.status,200);
+  const page=JSON.parse(response.text);
+  assert.deepEqual(page.items.map(item=>item.sessionId),['first','second','third']);
+  assert.equal(page.hasMore,true);
+  assert.deepEqual(page.progress,{state:'indexing'});
+  assert.deepEqual(openings[0].payload,{args:{request:{query:'x'.repeat(500),archived:'include'}}});
+  assert.equal((await call(route,{query:'needle',method:'delete'})).status,400);
+  assert.equal((await call(route,{query:'nee\0dle'})).status,400);
+  assert.equal(openings.length,1);
 });
 
 test('native live forwards bounded authoritative queue rows from state observation', async t => {
@@ -1020,6 +1099,42 @@ test('native file roots prefer the selected execution host and preserve the loca
   const localRow = JSON.parse((await local.call('/pocket/api/native/sessions')).text).items[0];
   assert.equal(localRow.fileHostId, undefined);
   assert.equal(localRow.fileRoot, 'C:/workspace');
+});
+
+test('native recursive file search scopes the RPC and separates partial and capped results', async t => {
+  const route = '/pocket/api/native/file/search';
+  const { call, calls } = await setup(t);
+  const body = { sessionId: 'session', path: '/workspace/project', query: ' docs ' };
+  const response = await call(route, body);
+  assert.equal(response.status, 200);
+  assert.deepEqual(JSON.parse(response.text), {
+    matches: [{ path: 'docs', type: 'directory' }, { path: 'docs/a.md', type: 'file' }],
+    truncated: false, incomplete: true
+  });
+  const msg = calls.at(-1).value;
+  assert.equal(msg.method, 'workspaceFiles/search');
+  const defaults = msg.payload.args.request.excludedPaths;
+  assert.ok(defaults.includes('node_modules') && defaults.includes('.git') && defaults.includes('dist'));
+  assert.deepEqual(msg.payload.args, { workspaceFileScopeId: 'session', location: { path: body.path },
+    request: { query: 'docs', excludedPaths: defaults, includeHidden: false, respectGitignore: true } });
+  await call(route, { ...body, path: 'D:/root', hostId: 'builder', includeHidden: true, respectGitignore: false });
+  assert.deepEqual(calls.at(-1).value.payload.args, { workspaceFileScopeId: 'session',
+    location: { hostId: 'builder', path: 'D:/root' },
+    request: { query: 'docs', excludedPaths: defaults, includeHidden: true, respectGitignore: false } });
+  for (const bad of [{ query: ' ' }, { query: 'a'.repeat(501) }, { path: '.' }, { hostId: 1 }, { query: 'a\0' },
+    { respectGitignore: 1 }, { includeHidden: 'false' }, { excludedPaths: [] }, { method: 'write' }]) {
+    assert.equal((await call(route, { ...body, ...bad })).status, 400);
+  }
+  assert.equal(calls.length, 2);
+  const malformed = await setup(t, { searchResult: { matches: [{ path: '../file', type: 'file' }],
+    truncated: false, incomplete: false } });
+  assert.equal((await malformed.call(route, body)).status, 502);
+  const capped = await setup(t, { searchResult: { matches: Array.from({ length: 513 },
+    (_, i) => ({ path: String(i), type: 'file' })), truncated: false, incomplete: false } });
+  const result = JSON.parse((await capped.call(route, body)).text);
+  assert.equal(result.matches.length, 512);
+  assert.equal(result.incomplete, false);
+  assert.equal(result.truncated, true);
 });
 
 test('native file preview uses the official workspaceFiles scope and bounded ranges', async t => {

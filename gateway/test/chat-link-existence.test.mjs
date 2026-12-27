@@ -40,6 +40,8 @@ test('DSH file links preserve target session, execution host and once-decoded ab
   assert.equal(nativeWorkspacePath('C:\\root', 'src/nested'), 'C:/root/src/nested');
   assert.equal(nativeWorkspacePath('/root', '/other/root/file'), '/other/root/file');
   assert.equal(nativeWorkspacePath('/root', './a%20b'), '/root/a%20b');
+  assert.equal(nativeWorkspacePath('/root', 'docs/a\\b.txt'), '/root/docs/a\\b.txt');
+  assert.equal(nativeWorkspacePath('/root', 'C:notes'), '/root/C:notes');
   assert.equal(nativeWorkspacePath('/', 'x'), '/x');
   assert.equal(nativeWorkspacePath('//server/share', '.'), '//server/share');
   assert.equal(nativeDirectoryOf('C:/readme.txt'), 'C:/');

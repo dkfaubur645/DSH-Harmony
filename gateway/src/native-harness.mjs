@@ -1,4 +1,8 @@
+import { readNativeMux } from './native-mux.mjs';
 import { randomUUID } from 'node:crypto';
+import { fileSearchRequest, fileSearchResult } from './native-file-search.mjs';
+import { jobSnapshot } from './native-jobs.mjs';
+import { sessionSearchRequest, sessionSearchWindow } from './native-session-search.mjs';
 import WebSocket, { WebSocketServer } from 'ws';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -199,6 +203,7 @@ function stableDecisionCode(code) {
     'workspace-file/not-found', 'workspace-file/not-directory', 'workspace-file/not-regular-file',
     'workspace-file/not-text', 'workspace-file/outside-workspace', 'workspace-file/too-large',
     'workspace-file/host-not-authorized', 'workspace-file/host-unavailable',
+    'workspace-file/search-failed',
     'gateway/bad-request', 'gateway/lookup-not-found',
     'session/writer-held', 'session/migration-required',
     'subagent/attachment-invalid', 'subagent/delivery-unavailable',
@@ -314,30 +319,15 @@ export function createNativeHarness({ upstream, upstreamCookie, upstreamFetch, p
     }
     return envelope.result.value;
   }
-  async function workspaceBaseline(signal) {
-    const url = new URL('/api/remote.mux', target); url.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:';
+  async function readMux(endpoint, args, signal, consume) {
+    signal?.throwIfAborted();
     const cookie = await credential();
-    return new Promise((resolve, reject) => {
-      const ws = new WebSocket(url, { headers: { Cookie: cookie, Host: socketAuthority.host, Origin: socketAuthority.origin }, handshakeTimeout: 10000 });
-      let done = false;
-      const finish = (error, value) => {
-        if (done) return; done = true; clearTimeout(timer); signal?.removeEventListener('abort', aborted);
-        ws.close(); error ? reject(error) : resolve(value);
-      };
-      const aborted = () => finish(Error('Workspace request cancelled'));
-      const timer = setTimeout(() => finish(Error('Workspace baseline timeout')), 15000);
-      ws.once('error', () => finish(Error('Workspace connection unavailable')));
-      ws.once('close', () => { if (!done) finish(Error('Workspace stream ended')); });
-      signal?.addEventListener('abort', aborted, { once: true });
-      if (signal?.aborted) { aborted(); return; }
-      ws.once('open', () => ws.send(JSON.stringify({ type: 'open', streamId: 'workspaces', endpoint: 'workspace/follow', payload: { args: {} } })));
-      ws.on('message', raw => {
-        try {
-          const frame = JSON.parse(raw.toString());
-          if (frame.type === 'error') { finish(Error('Workspace API unavailable')); return; }
-          if (frame.type === 'item' && frame.streamId === 'workspaces' && frame.value?.type === 'baseline' && Array.isArray(frame.value.value?.items)) finish(null, frame.value.value);
-        } catch { finish(Error('Invalid workspace baseline')); }
-      });
+    return readNativeMux({ target, socketAuthority, cookie, endpoint, args, signal, consume });
+  }
+  function workspaceBaseline(signal) {
+    return readMux('workspace/follow', {}, signal, value => {
+      if (value?.type !== 'baseline' || !Array.isArray(value.value?.items)) throw Error('Invalid workspace baseline');
+      return value.value;
     });
   }
   function routes(app, requireAuth) {
@@ -348,6 +338,13 @@ export function createNativeHarness({ upstream, upstreamCookie, upstreamFetch, p
       try { await fn(req, res, abort.signal); }
       catch (error) { if (!res.headersSent && !res.destroyed) res.status(error.code ? 409 : 502).json({ error: '操作未确认，请刷新', ...(error.code ? { code: error.code } : {}) }); }
     };
+    app.post('/pocket/api/native/search', guarded(async (req, res, signal) => {
+      const request = sessionSearchRequest(req.body);
+      if (!request) return res.sendStatus(400);
+      res.setHeader('Cache-Control', 'no-store');
+      const page = await readMux('session/searchStream', { request }, signal, sessionSearchWindow(request));
+      if (!signal.aborted) res.json(page);
+    }));
     app.get('/pocket/api/native/sessions', guarded(async (_req, res, signal) => {
       const value = await rpc('list', {}, signal);
       const rows = Array.isArray(value?.items) ? value.items : [];
@@ -506,6 +503,14 @@ export function createNativeHarness({ upstream, upstreamCookie, upstreamFetch, p
         return { name: entry.name, type: entry.type, ...(entry.size === undefined ? {} : { size: entry.size }) };
       });
       res.json({ path: value.path, entries, truncated: value.truncated });
+    }));
+    app.post('/pocket/api/native/file/search', guarded(async (req, res, signal) => {
+      const scope = fileScope(req.body);
+      const request = fileSearchRequest(req.body);
+      if (!scope || !request) return res.sendStatus(400);
+      const value = await rpc('workspaceFiles/search', { ...scope, request }, signal);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(fileSearchResult(value, scope.location.path));
     }));
     app.post('/pocket/api/native/file/bytes', guarded(async (req, res, signal) => {
       const { baseFile, offset = 0, length = 262144 } = req.body || {};
@@ -671,6 +676,11 @@ export function createNativeHarness({ upstream, upstreamCookie, upstreamFetch, p
       if (!sessionOptionalOperations.includes(operation) && !sessionIdValid(sessionId)) return res.sendStatus(400);
       let request;
       switch (operation) {
+        case 'jobList': {
+          const request = { sessionId };
+          res.json(await readMux('job/list', { request }, signal, value => jobSnapshot(value, sessionId)));
+          return;
+        }
         case 'pluginsList': {
           const [bundles, plugins] = await Promise.all([
             directRpc('pluginManager/listBundles', {}, signal),
