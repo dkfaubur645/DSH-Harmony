@@ -50,6 +50,13 @@ export function nativePathAbsolute(path: string): boolean {
 
 /** Join raw filesystem paths without applying URI decoding a second time. */
 export function nativeWorkspacePath(root: string, path: string): string {
+  const posixRoot = root.startsWith('/') && !root.startsWith('//');
+  if (posixRoot) {
+    const tail = path.replace(/^(\.\/)+/, '');
+    if (tail.startsWith('/')) return tail;
+    if (!tail || tail === '.') return root;
+    return root.replace(/\/+$/, '') + '/' + tail;
+  }
   const clean = cleanPath(path);
   if (nativePathAbsolute(clean)) return clean;
   const base = cleanPath(root);

@@ -6,6 +6,7 @@ import { NativeMotion } from '../services/NativeMotion';
 import { DSHIcon } from './DSHIcon';
 import { NativeDesign } from '../services/NativeDesign';
 import { NativeIconButton } from './NativeIconButton';
+import { NativeJobSurface } from './NativeJobSurface';
 
 class Part { type: string = ''; text: string = ''; }
 class QueueItem { id: string = ''; content: Part[] = []; }
@@ -32,7 +33,11 @@ export struct NativeSessionTools {
   @State private error: string = '';
   private mounted: boolean = false;
 
-  aboutToAppear(): void { this.mounted = true; this.title = this.sessionTitle; this.refresh(); }
+  aboutToAppear(): void {
+    this.mounted = true;
+    this.title = this.sessionTitle;
+    if (this.page !== 'jobs' && this.page !== 'jobDetail') this.refresh();
+  }
   aboutToDisappear(): void { this.mounted = false; }
   private back(): void {
     if (this.busy) return;
@@ -109,6 +114,15 @@ export struct NativeSessionTools {
       .fontColor(NativeDesign.textPrimary(this.dark)).enabled(!this.busy).onClick(action)
   }
   build() {
+    if (this.page === 'jobs' || this.page === 'jobDetail') {
+      NativeJobSurface({ client: this.client, sessionId: this.sessionId, sessionTitle: this.sessionTitle,
+        onClose: this.onClose })
+    } else {
+      this.sessionControls()
+    }
+  }
+  @Builder
+  private sessionControls() {
     Column({ space: 8 }) {
       Row({ space: 6 }) {
         NativeIconButton({ glyph: 'chevron-left-outline', label: '返回', tone: 'primary',

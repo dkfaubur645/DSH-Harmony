@@ -5,8 +5,10 @@ import { cryptoFramework } from '@kit.CryptoArchitectureKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { NativeFrame, NativeQueueItem, NativeSession, NativeSessionList, NativeSessionModel, NativeWorkspaceSnapshot } from './NativeSessionModel';
 import { NativeHostSettings } from './NativeHostSettings';
+import { NativeSearchRequest, NativeSearchPage, NativeSearchCancel } from './NativeSessionSearch';
 import { NativeModelDirectory } from './NativeModelDirectory';
 import { nativeFileWindowMetadata } from './NativeFileWindow';
+import { NativeFileSearchInput, NativeFileSearchResult, NativeFileSearchRun, nativeFileSearchResult } from './NativeFileSearch';
 import { nativeWorkspacePath } from './NativeLinkResolver';
 import { nativeResolvedWorkspaceTarget, NativeWorkspaceTarget } from './NativeWorkspaceTarget';
 import { NativeProjectionSnapshot, NativeSessionAddress, nativeSessionAddress,
@@ -21,6 +23,7 @@ export const nativeHarnessClientRoutes: string[] = [
   '/pocket/api/auth/none',
   '/pocket/api/auth/native',
   '/pocket/api/native/sessions',
+  '/pocket/api/native/search',
   '/pocket/api/native/workspaces',
   '/pocket/api/native/changes/summary',
   '/pocket/api/native/export',
@@ -29,6 +32,7 @@ export const nativeHarnessClientRoutes: string[] = [
   '/pocket/api/native/file',
   '/pocket/api/native/file/stat',
   '/pocket/api/native/file/list',
+  '/pocket/api/native/file/search',
   '/pocket/api/native/file/bytes',
   '/pocket/api/native/upload',
   '/pocket/api/native/prompt',
@@ -45,6 +49,7 @@ export const nativeHarnessRequestRoutes: string[] = [
   '/pocket/api/auth/none',
   '/pocket/api/auth/native',
   '/pocket/api/native/sessions',
+  '/pocket/api/native/search',
   '/pocket/api/native/workspaces',
   '/pocket/api/native/changes/summary',
   '/pocket/api/native/create',
@@ -52,6 +57,7 @@ export const nativeHarnessRequestRoutes: string[] = [
   '/pocket/api/native/file',
   '/pocket/api/native/file/stat',
   '/pocket/api/native/file/list',
+  '/pocket/api/native/file/search',
   '/pocket/api/native/file/bytes',
   '/pocket/api/native/upload',
   '/pocket/api/native/prompt',
@@ -273,7 +279,8 @@ export class NativeHarnessClient {
     } catch (_) { return ''; }
   }
 
-  async request(path: string, method: http.RequestMethod = http.RequestMethod.GET, body: string = ''): Promise<string> {
+  async request(path: string, method: http.RequestMethod = http.RequestMethod.GET, body: string = '',
+    search?: NativeFileSearchRun): Promise<string> {
     // Fixed root-owned endpoints only; no credentials in URLs or redirect hops.
     if (!nativeHarnessRequestAllowed(path)) throw new Error('Unsupported endpoint');
     const task = http.createHttp();
@@ -285,10 +292,12 @@ export class NativeHarnessClient {
       };
       if (body.length > 0) options.extraData = body;
       if (path.startsWith('/pocket/api/native/')) {
+        if (search?.cancelled) throw new Error('Search cancelled');
         // Streaming Network Kit API avoids HttpResponse's fixed receive-buffer ceiling.
         const budget = new NativeResponseBudget(nativeJsonResponseLimit);
         let finish: () => void = (): void => {};
         const end = new Promise<void>((resolve: () => void): void => { finish = resolve; });
+        search?.bind((): void => { finish(); task.destroy(); });
         task.on('dataEnd', finish);
         task.on('dataReceive', (data: ArrayBuffer): void => {
           if (!budget.offer(data)) { task.destroy(); finish(); }
@@ -297,6 +306,7 @@ export class NativeHarnessClient {
         try { status = await task.requestInStream(this.origin + path, options); }
         catch (error) { if (!budget.oversize()) throw error as Error; }
         await end;
+        if (search?.cancelled) throw new Error('Search cancelled');
         if (budget.oversize()) throw new Error('响应超出大小限制');
         const buffer = budget.assemble();
         const text = util.TextDecoder.create('utf-8').decodeToString(buffer);
@@ -326,7 +336,15 @@ export class NativeHarnessClient {
       }
       if (path === '/pocket/api/auth/native' && !saved) throw new NativeHttpError(401);
       return response.result as string;
-    } finally { task.destroy(); }
+    } finally {
+      search?.release();
+      task.destroy();
+    }
+  }
+
+  async searchSessions(request: NativeSearchRequest, cancel: NativeSearchCancel): Promise<NativeSearchPage> {
+    return JSON.parse(await this.request('/pocket/api/native/search', http.RequestMethod.POST,
+      JSON.stringify(request), cancel)) as NativeSearchPage;
   }
 
   async state(): Promise<GatewayState> {
@@ -388,8 +406,10 @@ export class NativeHarnessClient {
     return nativeWorkspacePath(this.sessionFileRoot(id, this.fileHost(id)), path);
   }
   workspaceRelativePath(sessionId: string, value: string, workspaceRoot: string = ''): string {
+    const posixRoot = (workspaceRoot || this.sessionCwd(sessionId)).startsWith('/') &&
+      !(workspaceRoot || this.sessionCwd(sessionId)).startsWith('//');
     const normalize = (input: string): string => {
-      const clean = input.replace(/\\/g, '/').replace(/^\/+/, '').replace(/^\.\/+/, '')
+      const clean = (posixRoot ? input : input.replace(/\\/g, '/')).replace(/^\/+/, '').replace(/^\.\/+/, '')
         .replace(/\/+/g, '/').replace(/\/+$/, '');
       if (!clean || clean === '.') return '';
       const parts: string[] = [];
@@ -483,6 +503,16 @@ export class NativeHarnessClient {
       .finally((): void => { this.fileStats.delete(key); });
     this.fileStats.set(key, pending);
     return pending;
+  }
+  initialFileSearch(): NativeFileSearchInput | null { return null; }
+  async searchFiles(id: string, root: string, input: NativeFileSearchInput,
+    run: NativeFileSearchRun): Promise<NativeFileSearchResult> {
+    const raw = await this.request('/pocket/api/native/file/search', http.RequestMethod.POST,
+      JSON.stringify({ sessionId: id, hostId: this.fileHost(id) || undefined,
+        path: this.fileRequestPath(id, root), query: input.query.trim(),
+        includeHidden: input.includeHidden, respectGitignore: input.respectGitignore,
+        useDefaultExclusions: input.useDefaultExclusions }), run);
+    return nativeFileSearchResult(raw);
   }
   async listFiles(id: string, path: string): Promise<NativeDirectoryListing> {
     const value = JSON.parse(await this.request('/pocket/api/native/file/list', http.RequestMethod.POST,

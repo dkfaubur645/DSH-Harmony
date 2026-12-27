@@ -15,6 +15,8 @@ import { NativeFrame, NativeJournalEntry, NativeMessage, NativeSession, NativeSe
   nativeDeliveryMismatchResolved, nativeStreamHealthRepairReason, NativeStreamPart,
   nativeMessageEqual } from '../services/NativeSessionModel';
 import { NativeListSource } from '../services/NativeListSource';
+import { NativeSessionSearchPane } from './NativeSessionSearchPane';
+import { nativeSearchQuery } from '../services/NativeSessionSearch';
 import { NativeExperience } from '../services/NativeExperience';
 import { NativeTextContent } from './NativeTextContent';
 import { NativeInteraction } from './NativeInteraction';
@@ -194,7 +196,7 @@ export struct NativeWorkspace {
   @State @Watch('sessionsChanged') private workspaces: NativeWorkspaceSnapshot = new NativeWorkspaceSnapshot();
   @State @Watch('sessionsChanged') private workspaceId: string = '';
   @State @Watch('sessionsChanged') private query: string = '';
-  @State private searchOpen: boolean = false;
+  @State @Watch('navigationChanged') private searchOpen: boolean = false;
   @State @Watch('navigationChanged') private moreOpen: boolean = false;
   @State @Watch('navigationChanged') private adminDestination: string = '';
   @State private newWorkspaceId: string = '';
@@ -436,7 +438,7 @@ export struct NativeWorkspace {
     state.lineage = this.lineageOpen;
     state.subagentHistory = this.activeAddress.kind === 'subagent';
     AppStorage.setOrCreate<boolean>('nativeWorkspaceCanGoBack',
-      nativeCanGoBack(state) || !!this.adminDestination || this.moreOpen);
+      nativeCanGoBack(state) || !!this.adminDestination || this.moreOpen || this.searchOpen);
     AppStorage.setOrCreate<boolean>('nativeWorkspaceHasSelection', this.selected.length > 0);
   }
   private imagePreviewChanged(): void {
@@ -944,9 +946,23 @@ export struct NativeWorkspace {
     this.mounted = true;
     this.reload();
     const showcaseScreen = AppStorage.get<string>('storeShowcaseScreen') || '';
+    const jobState = AppStorage.get<string>('storeShowcaseState') || '';
+    if (showcaseScreen === 'conversation' && AppStorage.get<boolean>('storeShowcase') === true &&
+      ['job-list', 'job-detail', 'job-empty', 'job-error'].includes(jobState)) {
+      this.whenFixtureReady((): void => {
+        this.openTools(jobState === 'job-detail' ? 'jobDetail' : 'jobs', 'showcase-release');
+      });
+    }
     this.showcaseDisclosureOpen = showcaseScreen === 'disclosure';
     if (showcaseScreen === 'sidebar') {
-      this.whenFixtureReady((): void => { this.openDrawer(false); });
+      this.whenFixtureReady((): void => {
+        this.openDrawer(false);
+        const state = AppStorage.get<string>('storeShowcaseState') || '';
+        if (state.startsWith('session-search')) {
+          this.searchOpen = true;
+          this.query = state === 'session-search-empty' ? '无匹配短语' : '文件';
+        }
+      });
     } else if (showcaseScreen === 'plugins') {
       this.whenFixtureReady((): void => { this.openDrawerDestination('plugins'); });
     } else if (showcaseScreen === 'automation') {
@@ -1311,7 +1327,20 @@ export struct NativeWorkspace {
   private mobileDrawerWidth(): number {
     return Math.max(240, Math.min(380, this.windowWidth * 0.86, this.windowWidth - 48));
   }
+  private closeSessionSearch(): void {
+    if (!this.searchOpen) return;
+    this.searchOpen = false;
+    this.query = '';
+  }
+  private async restoreSearchSession(id: string): Promise<void> {
+    if (!this.workspaces.archivedSessionIds.includes(id)) throw new Error('归档状态已更改');
+    await this.client.operation(JSON.stringify({ operation: 'unarchive', sessionId: id }));
+    if (!this.mounted) return;
+    await this.refreshSessionList();
+    if (this.workspaces.archivedSessionIds.includes(id)) throw new Error('归档状态未同步');
+  }
   private setDrawerState(open: boolean): void {
+    if (!open) this.closeSessionSearch();
     this.drawerFollowing = false;
     this.drawerTranslation = open ? 0 : -this.mobileDrawerWidth();
     this.showSessions = open;
@@ -1342,6 +1371,7 @@ export struct NativeWorkspace {
     if (refresh) this.refreshSessionList().catch((): void => {});
   }
   private closeDrawer(): void {
+    this.closeSessionSearch();
     clearTimeout(this.drawerSettleTimer);
     this.moreOpen = false;
     this.drawerFollowing = true;
@@ -1447,6 +1477,7 @@ export struct NativeWorkspace {
       this.drawerSettleTimer = setTimeout((): void => {
         if (!this.mounted) return;
         if (dismiss) {
+          this.closeSessionSearch();
           this.showSessions = false;
           this.drawerTranslation = -width;
         }
@@ -1508,6 +1539,7 @@ export struct NativeWorkspace {
       else this.toolsOpen = false;
       return;
     }
+    if (this.searchOpen) { this.closeSessionSearch(); return; }
     if (this.subagentPath.length > 0 && this.activeAddress.kind === 'subagent') {
       this.backToParentSession();
       return;
@@ -1569,6 +1601,7 @@ export struct NativeWorkspace {
     const id = this.menuTarget; this.menuId = '';
     if (!id || this.menuBusy || this.workspaceOrderBusy) return;
     if (action === 'rename') { this.openTools('rename', id); return; }
+    if (action === 'jobs') { this.openTools('jobs', id); return; }
     if (action === 'copyId') {
       pasteboard.getSystemPasteboard().setData(pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, id))
         .then(() => { this.getUIContext().getPromptAction().showToast({ message: '已复制' }); }).catch(() => { this.error = '复制失败'; });
@@ -2186,6 +2219,7 @@ export struct NativeWorkspace {
   private select(id: string, address: NativeSessionAddress | null = null,
     trail: NativeSessionAddress[] = [], displayTitle: string = ''): void {
     if (!id) return;
+    if (id !== this.selected && this.fileViewOpen) this.closeFileView();
     this.recovery.reset();
     this.streamFailure = '';
     this.client.pause();
@@ -3449,6 +3483,7 @@ export struct NativeWorkspace {
           .borderRadius(NativeDesign.radiusRow)
           .backgroundColor(Color.Transparent).enabled(!this.menuBusy)
           .accessibilityText(row.session.title + '，会话操作')
+          .id('session-actions-' + row.session.id)
           .onClick(() => { this.menuTarget = row.session.id; this.menuId = row.session.id; })
           .bindPopup(this.menuId === row.session.id, { builder: this.sessionMenu, placement: Placement.BottomRight,
             enableArrow: false, targetSpace: 4, radius: 16, mask: false,
@@ -3543,9 +3578,11 @@ export struct NativeWorkspace {
         NativeIconButton({
           glyph: 'search-outline',
           label: this.searchOpen ? '关闭搜索' : '搜索工作区和会话',
+          controlId: 'sidebar-search',
           active: this.searchOpen,
           glyphSize: NativeDesign.glyphControl,
           onPressed: (): void => {
+            this.moreOpen = false;
             if (this.searchOpen) this.query = '';
             NativeMotion.animate(this.getUIContext(), 'micro', (): void => {
               this.searchOpen = !this.searchOpen;
@@ -3557,6 +3594,7 @@ export struct NativeWorkspace {
             onPressed: (): void => { this.closeDrawer(); } })
         }
       }.width('100%').height(NativeDesign.headerHeight)
+      if (!this.searchOpen) {
       Button({ type: ButtonType.Normal }) {
         Row({ space: 9 }) {
           DSHIcon({ glyph: 'new-chat-outline', glyphSize: NativeDesign.glyphControl, color: this.primaryText() })
@@ -3626,15 +3664,32 @@ export struct NativeWorkspace {
           }.width('100%').transition(NativeMotion.disclosureTransition())
         }
       }.width('100%')
-      if (this.searchOpen) {
+      } else {
         TextInput({ text: this.query, placeholder: '搜索工作区和会话' })
+          .id('session-search-query').maxLength(500)
           .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCompact)
           .borderRadius(NativeDesign.radiusControl)
           .placeholderColor(this.tertiaryText())
           .backgroundColor(this.fieldSurface()).fontColor(this.primaryText())
-          .onChange((value: string) => { this.query = value; })
+          .onChange((value: string) => { this.query = nativeSearchQuery(value); })
           .transition(NativeMotion.rowTransition())
       }
+      if (this.searchOpen && this.query.trim() && (this.wide || this.showSessions || this.drawerFollowing)) {
+        NativeSessionSearchPane({
+          client: this.client,
+          query: this.query,
+          sessions: this.sessions,
+          snapshot: this.workspaces,
+          onSelect: (id: string): void => {
+            if (!this.mounted || !this.searchOpen || this.workspaces.archivedSessionIds.includes(id)) return;
+            if (this.sessions.some((item: NativeSession) => item.id === id && nativeRootSession(item))) {
+              this.closeSessionSearch();
+              this.select(id);
+            }
+          },
+          restore: async (id: string): Promise<void> => { await this.restoreSearchSession(id); }
+        })
+      } else {
       Row() {
         Text('工作区').fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium).fontColor(this.secondaryText())
         Blank()
@@ -3686,6 +3741,7 @@ export struct NativeWorkspace {
       }
       if (this.loading) { Text('正在连接…').fontSize(NativeDesign.fontCompact).fontColor(this.secondaryText()) }
       if (!this.loading && !this.visibleSessionCount) { Text('新建会话，开始你的任务').fontSize(NativeDesign.fontCompact).fontColor(this.secondaryText()) }
+      }
       Divider().strokeWidth(0.5).color(this.dividerColor())
       Button({ type: ButtonType.Normal }) {
         Row({ space: 10 }) {

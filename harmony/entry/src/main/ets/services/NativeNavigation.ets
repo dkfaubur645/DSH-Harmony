@@ -30,6 +30,7 @@ export function nativeSessionMenu(pinned: boolean, archived: boolean = false): N
   if (!archived) rows.push({ id: pinned ? 'unpin' : 'pin', title: pinned ? '取消置顶' : '置顶', icon: pinned ? 'pin-fill' : 'pin-outline', danger: false, disabled: false, separator: false });
   rows.push({ id: 'rename', title: '重命名', icon: 'edit-outline', danger: false, disabled: false, separator: false });
   rows.push({ id: 'fork', title: '创建分支', icon: 'branch-outline', danger: false, disabled: false, separator: false });
+  if (!archived) rows.push({ id: 'jobs', title: '后台任务', icon: 'clock-outline', danger: false, disabled: false, separator: false });
   rows.push({ id: archived ? 'unarchive' : 'archive', title: archived ? '恢复会话' : '归档会话', icon: 'archive-outline', danger: false, disabled: false, separator: false });
   rows.push({ id: 'copyId', title: '复制会话 ID', icon: 'copy-outline', danger: false, disabled: false, separator: true });
   return rows;

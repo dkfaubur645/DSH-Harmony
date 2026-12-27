@@ -17,7 +17,9 @@ import {
   nativeDirectoryFingerprint
 } from '../services/NativeWorkspaceCache';
 import { NativeStorageManager } from '../services/NativeStorageManager';
-import { NativeBrowserHistory, NativeBrowserHistoryEntry } from '../services/NativeBrowserHistory';
+import { NativeBrowserHistory, NativeBrowserHistoryEntry, NativeBrowserSearchEntry } from '../services/NativeBrowserHistory';
+import { NativeFileMatch, NativeFileSearchInput } from '../services/NativeFileSearch';
+import { NativeFileSearchPanel } from './NativeFileSearchPanel';
 import { NativeFileViewRequest } from '../services/NativeSessionModel';
 import { NativeDesign } from '../services/NativeDesign';
 import { NativeIconButton } from './NativeIconButton';
@@ -52,6 +54,7 @@ export struct NativeFileBrowser {
   @State private error: string = '';
   @State private truncated: boolean = false;
   @State private previewPath: string = '';
+  @State private search: NativeFileSearchInput | null = null;
   @State private downloadingFile: string = '';
   @State private pressedEntry: string = '';
   private mounted: boolean = false;
@@ -63,6 +66,7 @@ export struct NativeFileBrowser {
   aboutToAppear(): void {
     this.mounted = true;
     this.navigationPath = this.workspacePath(this.path);
+    if (!this.initialPreviewPath) this.search = this.client.initialFileSearch();
     if (this.initialPreviewPath) {
       if (!this.previewOnly) this.history.push('directory', this.navigationPath);
       this.previewPath = this.workspacePath(this.initialPreviewPath);
@@ -183,11 +187,35 @@ export struct NativeFileBrowser {
     this.previewPath = '';
     if (!await this.load(requested)) this.history.pop();
   }
+  private async chooseMatch(entry: NativeFileMatch, input: NativeFileSearchInput): Promise<void> {
+    if (!this.search || entry.type === 'other') return;
+    const path = this.workspacePath(entry.path);
+    this.history.pushSearch(this.navigationPath, input);
+    this.search = null;
+    if (entry.type === 'file') {
+      this.animate((): void => { this.previewPath = path; });
+      return;
+    }
+    const previous = this.history.peek();
+    if (!await this.load(path) && this.mounted && this.history.peek() === previous) {
+      this.history.pop();
+      this.search = input;
+    }
+  }
   private back(confirmAtRoot: boolean = false): void {
+    if (this.search) {
+      this.rootExitArmedAt = 0;
+      this.search = null;
+      return;
+    }
     const previous = this.history.pop();
     if (previous) {
       this.rootExitArmedAt = 0;
-      if (previous.kind === 'file') {
+      if (previous instanceof NativeBrowserSearchEntry) {
+        this.previewPath = '';
+        this.search = previous.input;
+        if (this.navigationPath !== previous.path || this.navigating) this.load(previous.path);
+      } else if (previous.kind === 'file') {
         this.animate((): void => { this.previewPath = previous.path; });
       } else {
         this.previewPath = '';
@@ -323,23 +351,27 @@ export struct NativeFileBrowser {
       })
       Column({ space: 1 }) {
         Row({ space: 5 }) {
-          Text(this.relativeNavigation() || '工作区').fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).maxLines(1)
+          Text(this.search ? '搜索文件' : this.relativeNavigation() || '工作区').fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .fontColor(NativeDesign.textPrimary(this.dark))
           if (this.navigating) {
             LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(NativeDesign.accent(this.dark))
           }
         }.width('100%')
-        Text(this.relativeNavigation() ? '文件夹' : '工作区根目录').fontSize(NativeDesign.fontMicro)
+        Text(!this.search && this.relativeNavigation() ? '文件夹' : '工作区根目录').fontSize(NativeDesign.fontMicro)
           .fontColor(NativeDesign.textTertiary(this.dark))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      NativeIconButton({
-        glyph: 'browse-outline',
-        label: '在工作区根目录中查找文件',
-        glyphSize: NativeDesign.glyphControl,
-        controlEnabled: !!this.relativeNavigation(),
-        onPressed: (): void => { if (this.relativeNavigation()) this.navigate(''); }
-      })
+      if (!this.search) {
+        NativeIconButton({ glyph: 'search-outline', label: '搜索工作区文件', controlId: 'file-search-open',
+          onPressed: (): void => { this.search = new NativeFileSearchInput(); } })
+        NativeIconButton({
+          glyph: 'browse-outline',
+          label: '返回工作区根目录',
+          glyphSize: NativeDesign.glyphControl,
+          controlEnabled: !!this.relativeNavigation(),
+          onPressed: (): void => { if (this.relativeNavigation()) this.navigate(''); }
+        })
+      }
       NativeIconButton({
         glyph: 'close-outline',
         label: '关闭文件浏览器',
@@ -492,8 +524,15 @@ export struct NativeFileBrowser {
     Stack() {
       Column({ space: 6 }) {
         this.header()
-        this.breadcrumb()
-        this.content()
+        if (this.search) {
+          NativeFileSearchPanel({ client: this.client, sessionId: this.sessionId, root: this.workspacePath(''),
+            initial: this.search, onChoose: (entry: NativeFileMatch, input: NativeFileSearchInput): void => {
+              this.chooseMatch(entry, input);
+            } })
+        } else {
+          this.breadcrumb()
+          this.content()
+        }
       }.padding({
         left: NativeDesign.pageInset + this.safeLeft, right: NativeDesign.pageInset + this.safeRight,
         top: 8 + this.safeTop, bottom: 10 + this.safeBottom

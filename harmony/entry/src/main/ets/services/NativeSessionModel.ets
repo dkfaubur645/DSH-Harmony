@@ -119,6 +119,7 @@ export class NativeWorkspaceRow {
   pinned: boolean = false; session: NativeSession = new NativeSession();
 }
 export function nativeToolsParent(page: string): string {
+  if (page === 'jobDetail') return 'jobs';
   if (page === 'models' || page === 'efforts') return 'modelsRoot';
   if (page === 'queueEdit') return 'queue';
   return '';

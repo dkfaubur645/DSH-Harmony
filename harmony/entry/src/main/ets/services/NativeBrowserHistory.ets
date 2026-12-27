@@ -1,3 +1,5 @@
+import { NativeFileSearchInput } from './NativeFileSearch';
+
 export class NativeBrowserHistoryEntry {
   kind: string = 'directory';
   path: string = '';
@@ -8,9 +10,21 @@ export class NativeBrowserHistoryEntry {
   }
 }
 
+export class NativeBrowserSearchEntry extends NativeBrowserHistoryEntry {
+  input: NativeFileSearchInput;
+  constructor(path: string, input: NativeFileSearchInput) {
+    super('search', path);
+    this.input = input;
+  }
+}
+
 /** Compact browser navigation state. Payloads and listings stay in bounded caches. */
 export class NativeBrowserHistory {
   private entries: NativeBrowserHistoryEntry[] = [];
+
+  pushSearch(path: string, input: NativeFileSearchInput): void {
+    this.entries.push(new NativeBrowserSearchEntry(path, input));
+  }
 
   push(kind: string, path: string): void {
     if (kind !== 'directory' && kind !== 'file') return;
