@@ -145,13 +145,12 @@ function Get-Bounds {
   }
 }
 
-function Assert-CompactQuestionAction {
-  param([object]$Node, [string]$Name)
+function Assert-QuestionActionHeight {
+  param([object]$Node, [string]$Name, [int]$TargetHeight)
   $bounds = Get-Bounds $Node.bounds
   $height = $bounds.bottom - $bounds.top
-  # HBN-AL80 reports 32vp as 108px; this still rejects the previous 36vp control.
-  if ($height -gt 112) {
-    throw "$Name is not compact: height=$height bounds=$($Node.bounds)"
+  if ([Math]::Abs($height - $TargetHeight) -gt 2) {
+    throw "$Name must match the 44vp navigation button: height=$height expected=$TargetHeight"
   }
 }
 
@@ -204,16 +203,19 @@ $placeholderCenter = ($placeholderBounds.top + $placeholderBounds.bottom) / 2
 if ([Math]::Abs($answerCenter - $placeholderCenter) -gt 9) {
   throw "Custom-answer placeholder is not vertically centered: input=$($answer.bounds), placeholder=$($answerPlaceholder.bounds)"
 }
+$nav = Query-Node-ById $question 'workspace-sidebar'
+$navBounds = Get-Bounds $nav.bounds
+$targetHeight = $navBounds.bottom - $navBounds.top
 $skip = Query-Node-ById $question 'question-skip'
 $submitBefore = Query-Node-ById $question 'question-submit'
-Assert-CompactQuestionAction $skip 'Skip'
-Assert-CompactQuestionAction $submitBefore 'Submit'
+Assert-QuestionActionHeight $skip 'Skip' $targetHeight
+Assert-QuestionActionHeight $submitBefore 'Submit' $targetHeight
 $choice = Query-Node $question '渐变毛玻璃' 'clickable'
 Capture-Screen 'question-before'
 Invoke-Click $choice
 $selected = Dump-Layout 'question-selected'
 $submit = Query-Node-ById $selected 'question-submit'
-Assert-CompactQuestionAction $submit 'Submit'
+Assert-QuestionActionHeight $submit 'Submit' $targetHeight
 Capture-Screen 'question-selected'
 Invoke-Click $submit
 $questionAfter = Dump-Layout 'question-after'
@@ -270,7 +272,7 @@ $manifest = [ordered]@{
     questionSequenceRenderedOnce = $true
     questionComposerModeSelectorAbsent = $true
     customAnswerPlaceholderCentered = $true
-    questionActionsCompact = $true
+    questionActionsMatchNavigation = $true
     questionOptionSelected = $true
     questionSubmittedWithoutNetwork = $true
     questionCardDismissed = $true

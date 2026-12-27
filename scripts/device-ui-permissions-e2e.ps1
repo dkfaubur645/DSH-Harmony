@@ -182,11 +182,12 @@ Launch-Fixture -State 'permission-current-workspace' -Theme 'dark'
 $chipLayout = Dump-Layout 'chip-workspace'
 $chip = Query-Node-ById $chipLayout 'permission-chip' 'clickable'
 $chipBounds = Get-Bounds $chip.bounds
-if (($chipBounds.bottom - $chipBounds.top) -gt 112) {
-  throw "Permission chip hit target is too tall: $($chip.bounds)"
-}
-if (($chipBounds.right - $chipBounds.left) -gt 112) {
-  throw "Permission chip hit target is too wide: $($chip.bounds)"
+$nav = Query-Node-ById $chipLayout 'workspace-sidebar' 'clickable'
+$navBounds = Get-Bounds $nav.bounds
+$target = $navBounds.bottom - $navBounds.top
+if ([Math]::Abs($chipBounds.bottom - $chipBounds.top - $target) -gt 2 -or
+    [Math]::Abs($chipBounds.right - $chipBounds.left - $target) -gt 2) {
+  throw "Permission target must match the square 44vp navigation button: $($chip.bounds) vs $($nav.bounds)"
 }
 if ($chip.background -ne '#00000000') {
   throw "Permission chip must not have a fixed highlight background: $($chip.background)"
@@ -391,7 +392,7 @@ $manifest = [ordered]@{
   result = 'Passed'
   checked = [ordered]@{
     permissionChipPresent = $true
-    permissionChipVisualCompact = $true
+    permissionChipMatchesNavigation = $true
     permissionChipHasNoFixedHighlight = $true
     permissionChipTracksAuthoritativeProjection = $true
     permissionModesCaptured = $true
