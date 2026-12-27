@@ -48,6 +48,51 @@ test('late launch callbacks cannot hide login or a newer launch, including reduc
   }
 });
 
+test('duplicate native authentication callbacks cannot reopen a completed launch', async () => {
+  const phases = { entering: 'entering', hidden: 'hidden', restoring: 'restoring' };
+  const page = component('pages/Index', ['authenticated', 'checkAuthentication'], {
+    NativeLaunchPhase: phases,
+    AppStorage: { setOrCreate() {} },
+  });
+  let notifications = 0;
+  let themes = 0;
+  let probes = 0;
+  let authenticatedCalls = 0;
+  Object.assign(page, {
+    uiMode: 'native', authSurface: true, launchPhase: 'entering', launchOpacity: 1,
+    openNotification() { notifications++; },
+    applyNativeTheme() { themes++; },
+    proxyAuth: true, ready: true,
+    nativeClient: { async state() { probes++; return { authenticated: true }; } },
+    async invokeNative() { authenticatedCalls++; },
+  });
+
+  page.authenticated();
+  assert.equal(page.authSurface, false);
+  assert.equal(page.launchPhase, 'restoring');
+  assert.equal(page.launchOpacity, 1);
+  assert.equal(notifications, 1);
+  assert.equal(themes, 1);
+
+  // The workspace has now painted and completed the launch transition.
+  page.launchPhase = 'hidden';
+  page.launchOpacity = 0;
+  page.authenticated();
+  assert.equal(page.launchPhase, 'hidden');
+  assert.equal(page.launchOpacity, 0);
+  assert.equal(notifications, 1);
+  assert.equal(themes, 1);
+
+  await page.checkAuthentication();
+  assert.equal(probes, 0);
+  assert.equal(authenticatedCalls, 0);
+
+  page.authSurface = true;
+  await page.checkAuthentication();
+  assert.equal(probes, 1);
+  assert.equal(authenticatedCalls, 1);
+});
+
 test('only current 401s return to login, even after cached startup', async () => {
   class NativeHttpError extends Error { status = 401; }
   for (const cached of [false, true]) {

@@ -494,7 +494,7 @@ struct Index {
     return this.allowed(url) || (this.authOrigin.length > 0 && (url === this.authOrigin || url.startsWith(this.authOrigin + '/')));
   }
   private async checkAuthentication(): Promise<void> {
-    if (!this.proxyAuth || !this.ready) return;
+    if (!this.proxyAuth || !this.ready || !this.authSurface) return;
     try {
       const state = await this.nativeClient.state();
       if (state.authenticated) await this.invokeNative('nativeAuthenticated', '');
@@ -585,17 +585,19 @@ struct Index {
     this.applyNativeTheme();
   }
   private authenticated(): void {
-    if (this.uiMode === 'native') {
-      this.authSurface = false;
-      AppStorage.setOrCreate<boolean>('nativeAuthSurface', false);
-      this.openNotification();
-      if (this.launchPhase === NativeLaunchPhase.entering ||
-        this.launchPhase === NativeLaunchPhase.hidden) {
-        this.launchOpacity = 1;
-        this.launchPhase = NativeLaunchPhase.restoring;
-      }
-      this.applyNativeTheme();
+    // The auth page and the WebView page-end probe can both report success.
+    // Once the auth surface is closed, a late duplicate must not reopen the
+    // launch layer: the already-mounted workspace has no second ready event.
+    if (this.uiMode !== 'native' || !this.authSurface) return;
+    this.authSurface = false;
+    AppStorage.setOrCreate<boolean>('nativeAuthSurface', false);
+    this.openNotification();
+    if (this.launchPhase === NativeLaunchPhase.entering ||
+      this.launchPhase === NativeLaunchPhase.hidden) {
+      this.launchOpacity = 1;
+      this.launchPhase = NativeLaunchPhase.restoring;
     }
+    this.applyNativeTheme();
   }
   private async invokeNative(command: string, value: string): Promise<string> {
     if (this.showcase) {
