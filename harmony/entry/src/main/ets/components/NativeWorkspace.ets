@@ -10,7 +10,7 @@ import { NativeFrame, NativeJournalEntry, NativeMessage, NativeSession, NativeSe
   NativeWorkspaceItem, NativeWorkspaceSnapshot, NativeWorkspaceRow, NativeImagePreviewRequest,
   NativeFileViewRequest, NativeQueueBlock, NativeQueueFile, NativeQueueItem, nativeWorkspaceRows,
   nativeToolsParent, nativeWorkspaceDragOrder, nativeBackToBottomAvailable, nativeRootSession,
-  nativeBackToBottomHasNewContent, nativeProcessStructureChange,
+  nativeBackToBottomHasNewContent, NativeCompletionAttention, nativeProcessStructureChange,
   nativeAssistantProgressKey, nativeAssistantProgressAdvanced,
   nativeDeliveryMismatchResolved, nativeStreamHealthRepairReason, NativeStreamPart,
   nativeMessageEqual } from '../services/NativeSessionModel';
@@ -375,6 +375,8 @@ export struct NativeWorkspace {
   private backgroundActive: boolean = false;
   private backgroundBusy: boolean = false;
   private backgroundStates: Map<string, string> = new Map<string, string>();
+  private unviewedCompletions: Map<string, NativeCompletionAttention> =
+    new Map<string, NativeCompletionAttention>();
   private visibleRows: NativeMessage[] = [];
   private firstVisible: number = 0;
   private userHasScrolled: boolean = false;
@@ -517,9 +519,52 @@ export struct NativeWorkspace {
     // The drawer is a global workspace inventory. workspaceId only selects the
     // destination for a new session and must never narrow this projection.
     const visible = nativeWorkspaceRows(this.sessions, this.workspaces, '', this.query, this.client.models,
-      this.selected, this.collapsedGroups, this.interactionTimes);
+      this.selected, this.collapsedGroups, this.interactionTimes, this.backgroundStates,
+      this.unviewedCompletions);
     this.visibleSessionCount = visible.filter((row: NativeWorkspaceRow) => !row.group).length;
     this.sessionSource.set(visible, (row: NativeWorkspaceRow): string => row.key);
+  }
+  private acknowledgeAttention(id: string): void {
+    const completedAt = this.unviewedCompletions.get(id)?.at || 0;
+    if (this.unviewedCompletions.has(id)) {
+      this.unviewedCompletions = NativeMetadataCache.forgetCompletion(
+        this.context, this.client.cacheKey(), id);
+    }
+    this.interactionTimes = NativeMetadataCache.rememberInteraction(
+      this.context, this.client.cacheKey(), id, Math.max(Date.now(), completedAt));
+  }
+  private recordUnviewedCompletion(id: string, state: string, at: number): boolean {
+    if (!id || !Number.isFinite(at) || at <= 0) return false;
+    const knownAt = this.interactionTimes.get(id) || 0;
+    if (id === this.selected) {
+      const cleared = this.unviewedCompletions.delete(id);
+      if (at <= knownAt && !cleared) return false;
+      this.unviewedCompletions = NativeMetadataCache.forgetCompletion(
+        this.context, this.client.cacheKey(), id);
+      this.interactionTimes = NativeMetadataCache.rememberInteraction(
+        this.context, this.client.cacheKey(), id, Math.max(at, Date.now()));
+      return cleared || at > knownAt;
+    }
+    if (at <= knownAt) return false;
+    const previous = this.unviewedCompletions.get(id);
+    if (previous?.state === state && previous.at >= at) return false;
+    this.unviewedCompletions = NativeMetadataCache.rememberCompletion(
+      this.context, this.client.cacheKey(), id, state, at);
+    return true;
+  }
+  private applySessionSnapshot(next: NativeSession[]): boolean {
+    const previous: Map<string, NativeSession> = new Map<string, NativeSession>();
+    this.sessions.forEach((session: NativeSession): void => { previous.set(session.id, session); });
+    let attentionChanged = false;
+    next.forEach((session: NativeSession): void => {
+      const before = previous.get(session.id);
+      if (before?.running && !session.running) {
+        attentionChanged = this.recordUnviewedCompletion(session.id, 'completed',
+          session.updatedAt > 0 ? session.updatedAt : Date.now()) || attentionChanged;
+      }
+    });
+    this.sessions = next;
+    return attentionChanged;
   }
   private applyLiveTitle(id: string, value: string): void {
     if (typeof value !== 'string') return;
@@ -1046,6 +1091,8 @@ export struct NativeWorkspace {
     await this.client.prepareCacheKey();
     this.interactionTimes = NativeMetadataCache.interactions(
       this.context, this.client.cacheKey());
+    this.unviewedCompletions = NativeMetadataCache.unviewedCompletions(
+      this.context, this.client.cacheKey());
     const cached = NativeMetadataCache.read(this.context, this.client.cacheKey());
     if (cached.sessions.length) {
       this.sessions = cached.sessions;
@@ -1088,12 +1135,13 @@ export struct NativeWorkspace {
       const nextWorkspaces = await workspacesPending;
       if (!this.mounted || generation !== this.generation) return;
       if (value.protocol !== 2) throw new Error('请升级 ' + BuildInfo.appName + ' 插件或网关');
-      this.sessions = value.items;
+      this.applySessionSnapshot(value.items);
       this.hydrateModeProjections();
       if (nextWorkspaces.available) {
         this.workspaces = nextWorkspaces;
         if (!this.workspaceOrderBusy) this.workspaceOrderConfirmed = cloneWorkspaceSnapshot(nextWorkspaces);
       }
+      this.sessionsChanged();
       this.client.hostSettings.refresh().catch(() => {});
       NativeMetadataCache.save(this.context, this.client.cacheKey(), this.sessions,
         nextWorkspaces.available ? nextWorkspaces : this.workspaces);
@@ -1584,7 +1632,7 @@ export struct NativeWorkspace {
       workspaceOrderGeneration : this.workspaceOrderGeneration;
     const rows = await this.client.sessions();
     if (!this.mounted || expectedGeneration !== this.workspaceOrderGeneration) return;
-    this.sessions = rows.items;
+    this.applySessionSnapshot(rows.items);
     this.hydrateModeProjections();
     const nextWorkspaces = await this.client.workspaces();
     if (!this.mounted || expectedGeneration !== this.workspaceOrderGeneration) return;
@@ -1595,6 +1643,7 @@ export struct NativeWorkspace {
     } else {
       this.workspaceError = '工作区加载失败';
     }
+    this.sessionsChanged();
     NativeMetadataCache.save(this.context, this.client.cacheKey(), this.sessions,
       this.workspaces.available ? this.workspaces : null);
   }
@@ -2068,7 +2117,7 @@ export struct NativeWorkspace {
       if (!this.mounted) return;
       const value = await this.client.sessions();
       if (!this.mounted) return;
-      this.sessions = value.items;
+      this.applySessionSnapshot(value.items);
       const refreshed = await this.client.workspaces();
       if (this.mounted && refreshed.available) this.workspaces = refreshed;
       this.workspaceId = workspaceId;
@@ -2117,12 +2166,28 @@ export struct NativeWorkspace {
       const data = JSON.parse(raw) as Record<string, Object>;
       const tasks = data.tasks as Array<Record<string, Object>>;
       if (!Array.isArray(tasks)) return;
-      this.backgroundStates.clear();
+      const next: Map<string, string> = new Map<string, string>();
+      let projectionChanged = false;
       for (const task of tasks) {
-        if (typeof task.sessionId === 'string' && typeof task.state === 'string') {
-          this.backgroundStates.set(task.sessionId, task.state);
+        if (typeof task.sessionId !== 'string' || typeof task.state !== 'string') continue;
+        const id = task.sessionId;
+        const state = task.state;
+        next.set(id, state);
+        if ((this.backgroundStates.get(id) || '') !== state) projectionChanged = true;
+        if (state === 'running' || state === 'waiting') {
+          if (this.unviewedCompletions.has(id)) {
+            this.unviewedCompletions = NativeMetadataCache.forgetCompletion(
+              this.context, this.client.cacheKey(), id);
+            projectionChanged = true;
+          }
+        } else if (state === 'completed' || state === 'failed') {
+          const rawAt = Number(task.updatedAt || 0);
+          const at = Number.isFinite(rawAt) && rawAt > 0 ? rawAt : Date.now();
+          projectionChanged = this.recordUnviewedCompletion(id, state, at) || projectionChanged;
         }
       }
+      this.backgroundStates = next;
+      if (projectionChanged) this.sessionsChanged();
     } catch (_) {}
   }
   private knownActiveSession(): string {
@@ -2264,8 +2329,7 @@ export struct NativeWorkspace {
     this.maybeOpenComposerShowcase();
     this.loadSelectedProjections();
     this.followTail = true;
-    this.interactionTimes = NativeMetadataCache.rememberInteraction(
-      this.context, this.client.cacheKey(), id);
+    this.acknowledgeAttention(id);
     this.sessionsChanged();
     if (resolvedAddress.kind === 'session') {
       NativeMetadataCache.rememberSession(this.context, this.client.cacheKey(), id);
@@ -3026,7 +3090,7 @@ export struct NativeWorkspace {
       this.newSessionOpen = false;
       if (!this.mounted) return;
       const value = await this.client.sessions();
-      this.sessions = value.items; this.refreshWorkspaces(); this.select(id);
+      this.applySessionSnapshot(value.items); this.refreshWorkspaces(); this.select(id);
     } catch (error) { this.handleError(error as Error); }
     finally { this.loading = false; }
   }
@@ -3458,14 +3522,20 @@ export struct NativeWorkspace {
       Column({ space: 2 }) {
         Text(row.session.title.trim() || '未命名会话').fontSize(NativeDesign.fontBody).maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          .fontWeight(row.attention ? FontWeight.Medium : FontWeight.Normal)
           .fontColor(this.primaryText())
-        if (row.section === 'pinnedSession' && row.workspaceTitle) {
+        if ((row.section === 'pinnedSession' || !!row.attention) && row.workspaceTitle) {
           Text(row.workspaceTitle).fontSize(NativeDesign.fontMicro).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
             .fontColor(this.tertiaryText())
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-      if (row.session.running) {
+      if (row.attention === 'running' || row.attention === 'waiting') {
+        Text('进行中').fontSize(NativeDesign.fontMicro).fontColor(NativeDesign.accent(this.dark))
+      } else if (row.attention === 'completed' || row.attention === 'failed') {
+        Text(row.attention === 'failed' ? '未完成' : '已完成').fontSize(NativeDesign.fontMicro)
+          .fontColor(row.attention === 'failed' ? this.dangerText() : NativeDesign.success(this.dark))
+      } else if (row.session.running) {
         Text('运行中').fontSize(NativeDesign.fontMicro).fontColor(NativeDesign.accent(this.dark))
       }
       if (row.pinned) {
@@ -3497,6 +3567,7 @@ export struct NativeWorkspace {
       .constraintSize({ minHeight: NativeDesign.standardRow }).borderRadius(NativeDesign.radiusRow)
       .backgroundColor(this.selected === row.session.id ?
         NativeDesign.selectedSurface(this.dark) : Color.Transparent)
+      .id('sidebar-session-' + row.session.id)
       .animation(NativeMotion.implicit('micro'))
       .transition(NativeMotion.workspaceChildrenTransition())
   }
@@ -3504,35 +3575,47 @@ export struct NativeWorkspace {
   @Builder
   private workspaceHeader(entry: NativeWorkspaceRow) {
     Row({ space: 6 }) {
-      DSHIcon({ glyph: entry.section === 'pinnedHeader' ? 'pin-fill' : 'chevron-left-outline',
-        glyphSize: NativeDesign.glyphInline, color: this.tertiaryText() })
-        .rotate({ angle: entry.section === 'pinnedHeader' ? 0 :
-          this.collapsedGroups.includes(entry.workspaceId) ? 180 : -90 })
-        .animation(NativeMotion.disclosureParam())
-      Text(entry.title).fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium).layoutWeight(1)
-        .fontColor(this.secondaryText())
-      Text(String(entry.count)).fontSize(NativeDesign.fontCaption).fontColor(this.tertiaryText())
-      if (entry.section === 'pinnedHeader') {
+      if (entry.section === 'attentionHeader') {
+        DSHIcon({ glyph: 'sparkle', glyphSize: NativeDesign.glyphInline, color: this.accentColor() })
+        Text(entry.title).fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium).layoutWeight(1)
+          .fontColor(this.primaryText())
+        Text(String(entry.count)).fontSize(NativeDesign.fontCaption).fontColor(this.tertiaryText())
         DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphInline,
           color: this.tertiaryText() })
           .rotate({ angle: this.collapsedGroups.includes(entry.workspaceId) ? 180 : -90 })
           .animation(NativeMotion.disclosureParam())
-      }
-      if (entry.section === 'workspaceHeader') {
-        DSHIcon({ glyph: 'drag-handle-outline', glyphSize: NativeDesign.glyphCompact,
-          color: this.dragWorkspaceId === entry.workspaceId ?
-            this.accentColor() : this.tertiaryText() })
-        Button({ type: ButtonType.Normal }) {
-          DSHIcon({ glyph: 'plus-outline', glyphSize: NativeDesign.glyphCompact,
-            color: this.secondaryText() })
-        }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
-          .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
-          .accessibilityText('在工作区新建会话')
-          .onClick(() => { this.createQuickSession(entry.workspaceId); })
+      } else {
+        DSHIcon({ glyph: entry.section === 'pinnedHeader' ? 'pin-fill' : 'chevron-left-outline',
+          glyphSize: NativeDesign.glyphInline, color: this.tertiaryText() })
+          .rotate({ angle: entry.section === 'pinnedHeader' ? 0 :
+            this.collapsedGroups.includes(entry.workspaceId) ? 180 : -90 })
+          .animation(NativeMotion.disclosureParam())
+        Text(entry.title).fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium).layoutWeight(1)
+          .fontColor(this.secondaryText())
+        Text(String(entry.count)).fontSize(NativeDesign.fontCaption).fontColor(this.tertiaryText())
+        if (entry.section === 'pinnedHeader') {
+          DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphInline,
+            color: this.tertiaryText() })
+            .rotate({ angle: this.collapsedGroups.includes(entry.workspaceId) ? 180 : -90 })
+            .animation(NativeMotion.disclosureParam())
+        }
+        if (entry.section === 'workspaceHeader') {
+          DSHIcon({ glyph: 'drag-handle-outline', glyphSize: NativeDesign.glyphCompact,
+            color: this.dragWorkspaceId === entry.workspaceId ?
+              this.accentColor() : this.tertiaryText() })
+          Button({ type: ButtonType.Normal }) {
+            DSHIcon({ glyph: 'plus-outline', glyphSize: NativeDesign.glyphCompact,
+              color: this.secondaryText() })
+          }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
+            .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
+            .accessibilityText('在工作区新建会话')
+            .onClick(() => { this.createQuickSession(entry.workspaceId); })
+        }
       }
     }.width('100%').constraintSize({ minHeight: NativeDesign.compactRow }).padding({ left: 6, right: 6 })
-      .id(entry.section === 'workspaceHeader' ?
-        'sidebar-workspace-' + entry.workspaceId : 'sidebar-section-' + entry.workspaceId)
+      .id(entry.section === 'attentionHeader' ? 'sidebar-attention' :
+        entry.section === 'workspaceHeader' ?
+          'sidebar-workspace-' + entry.workspaceId : 'sidebar-section-' + entry.workspaceId)
       .border({
         width: {
           top: this.dropWorkspaceId === entry.workspaceId && !this.dropWorkspaceAfter ? 2 : 0,
@@ -3724,7 +3807,9 @@ export struct NativeWorkspace {
             entry.session.title + (entry.pinned ? '，已置顶' : '') +
             (entry.section === 'pinnedSession' && entry.workspaceTitle ?
               '，工作区 ' + entry.workspaceTitle : '') +
-            (entry.session.running ? '，运行中' : ''))
+            (entry.attention === 'running' || entry.attention === 'waiting' ? '，进行中' :
+              entry.attention === 'failed' ? '，未完成' : entry.attention === 'completed' ? '，已完成' :
+                entry.session.running ? '，运行中' : ''))
         }, (entry: NativeWorkspaceRow) => entry.key)
       }.layoutWeight(1).width('100%').margin({ right: -8 }).cachedCount(8).scrollBar(BarState.Auto)
       if (this.workspaceError) {

@@ -337,6 +337,7 @@ test('UI fixture launch parameters are bounded and expose explicit running state
   assert.equal(NativeUiFixture.state('subagent-one-shot'), 'subagent-one-shot');
   assert.equal(NativeUiFixture.state('subagent-unknown'), 'subagent-unknown');
   assert.equal(NativeUiFixture.state('subagent-parent-offline'), 'subagent-parent-offline');
+  assert.equal(NativeUiFixture.state('sidebar-attention'), 'sidebar-attention');
   assert.equal(NativeUiFixture.state('private-path'), 'completed');
   assert.equal(NativeUiFixture.theme('dark'), 'dark');
   assert.equal(NativeUiFixture.theme('sepia'), 'system');
@@ -695,6 +696,32 @@ test('workspace interaction recency is account scoped and cleared on logout', ()
   NativeMetadataCache.clear(context, 'https://one.example.invalid');
   assert.equal(NativeMetadataCache.interactions(context,
     'https://one.example.invalid').size, 0);
+});
+
+test('unviewed completions are account scoped, survive reads and clear after acknowledgement', () => {
+  const { preferences } = storage();
+  const { NativeMetadataCache } = load('NativeMetadataCache', {
+    '@kit.AbilityKit': {},
+    '@kit.ArkData': { preferences }
+  });
+  const origin = 'https://attention.example.invalid';
+  const pending = NativeMetadataCache.rememberCompletion(
+    context, origin, 'session-complete', 'completed', 4200);
+  assert.equal(pending.get('session-complete').state, 'completed');
+  assert.equal(pending.get('session-complete').at, 4200);
+  const restored = NativeMetadataCache.unviewedCompletions(context, origin);
+  assert.equal(restored.get('session-complete').at, 4200);
+  assert.equal(NativeMetadataCache.unviewedCompletions(context,
+    'https://another.example.invalid').size, 0);
+  const failed = NativeMetadataCache.rememberCompletion(
+    context, origin, 'session-failed', 'failed', 4300);
+  assert.equal(failed.get('session-failed').state, 'failed');
+  const acknowledged = NativeMetadataCache.forgetCompletion(
+    context, origin, 'session-complete');
+  assert.equal(acknowledged.has('session-complete'), false);
+  assert.equal(acknowledged.has('session-failed'), true);
+  NativeMetadataCache.clear(context, origin);
+  assert.equal(NativeMetadataCache.unviewedCompletions(context, origin).size, 0);
 });
 
 test('form metadata resolves actual static card pages and resources', () => {
@@ -1555,6 +1582,61 @@ test('Workspace projection isolates pins, sorts by interaction and keeps drag co
   assert.deepEqual(Array.from(nativeWorkspaceDragOrder(complete,'a','c',true)),['b','c','a']);
   assert.equal(nativeWorkspaceDragOrder(complete,'missing','c',false),null);
   assert.deepEqual(Array.from(complete),['a','b','c']);
+});
+
+test('sidebar current tasks surface active and unviewed sessions once without losing ordinary groups',()=>{
+  const {nativeWorkspaceRows}=load('NativeSessionModel',{});
+  const sessions=[
+    {id:'active',title:'Active',blank:false,updatedAt:20},
+    {id:'waiting',title:'Waiting',blank:false,updatedAt:18},
+    {id:'done',title:'Done',blank:false,updatedAt:16},
+    {id:'failed',title:'Failed',blank:false,updatedAt:15},
+    {id:'ordinary',title:'Ordinary',blank:false,updatedAt:10}
+  ];
+  const snapshot={items:[{workspaceId:'project',title:'Project',
+    sessionIds:sessions.map(row=>row.id)}],archivedSessionIds:[],pinnedSessionIds:['done']};
+  const background=new Map([['active','running'],['waiting','waiting']]);
+  const completed=new Map([
+    ['done',{id:'done',state:'completed',at:30}],
+    ['failed',{id:'failed',state:'failed',at:31}]
+  ]);
+  const projected=nativeWorkspaceRows(sessions,snapshot,'','',new Map(),'',
+    [],new Map(),background,completed);
+  assert.equal(projected[0].section,'attentionHeader');
+  assert.equal(projected[0].title,'当前任务');
+  assert.equal(projected[0].count,4);
+  assert.equal(projected[0].key,'section:attention:4');
+  assert.equal(projected.filter(row=>row.section==='attentionSession')
+    .map(row=>row.session.id+':'+row.attention).join(','),
+  'waiting:waiting,active:running,failed:failed,done:completed');
+  assert.equal(projected.find(row=>row.section==='attentionSession' &&
+    row.session.id==='done').key,'session:done:attention:completed');
+  const ordinary=projected.filter(row=>!row.group).map(row=>row.session.id);
+  assert.equal(ordinary.length,5);
+  assert.deepEqual(Array.from(ordinary),['waiting','active','failed','done','ordinary']);
+  const acknowledged=nativeWorkspaceRows(sessions,snapshot,'','',new Map(),'',
+    [],new Map(),background,new Map([['failed',completed.get('failed')]]));
+  assert.equal(acknowledged[0].count,3);
+  assert.notEqual(acknowledged[0].key,projected[0].key);
+  assert.equal(acknowledged.some(row=>row.section==='attentionSession' &&
+    row.session.id==='done'),false);
+  assert.equal(acknowledged.find(row=>row.session.id==='done').section,'pinnedSession');
+  assert.equal(acknowledged.find(row=>row.session.id==='done').attention,'');
+
+  const collapsed=nativeWorkspaceRows(sessions,snapshot,'','',new Map(),'',
+    ['attention'],new Map(),background,completed);
+  assert.equal(collapsed[0].section,'attentionHeader');
+  assert.equal(collapsed.some(row=>row.section==='attentionSession'),false);
+  assert.equal(collapsed.filter(row=>!row.group).map(row=>row.session.id).join(','),'ordinary');
+
+  const workspace=readFileSync(new URL(
+    '../../harmony/entry/src/main/ets/components/NativeWorkspace.ets',import.meta.url),'utf8');
+  assert.match(workspace,
+    /nativeWorkspaceRows\(this\.sessions,[\s\S]{0,260}this\.backgroundStates,\s*this\.unviewedCompletions\)/);
+  assert.match(workspace,/private acknowledgeAttention\(id: string\): void[\s\S]{0,420}forgetCompletion/);
+  assert.match(workspace,/this\.acknowledgeAttention\(id\)/);
+  assert.match(workspace,/entry\.section === 'attentionHeader' \? 'sidebar-attention'/);
+  assert.match(workspace,/row\.attention === 'failed' \? '未完成' : '已完成'/);
 });
 
 test('DSH 0.4 root session policy hides side and subagent rows even when selected, pinned or searched', () => {

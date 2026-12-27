@@ -241,9 +241,31 @@ Local evidence relative to .artifacts/uiux-review/ is listed below. The 17 targe
 | UX-05 | Approval and single question | Passed dark allow-once dismissal and light choice and submit dismissal, flows-f14a8c9/save/ approval, allowed, chosen, submitted |
 | UX-06 | Compact labels and remaining surfaces | Partial. Both themes captured for task list, editor, detail, plugins, approval and question. Dark captures for automation empty/conflict, session search, file browser and unavailable child. Session tools and workspace picker actions, plugin install/retry/remove, send uncertainty and reconnect pending on this HAP |
 
+## Sidebar current tasks · 2026-12-27
+
+Requirement: [sidebar-current-tasks.md](../requirements/2026-12-27-sidebar-current-tasks.md).
+Interaction record: [2026-12-27-sidebar-current-tasks-e2e.md](2026-12-27-sidebar-current-tasks-e2e.md).
+API 26 HBN-AL80, portrait, system default font, Mock Release HAP SHA-256
+`B0199570D27497E4E364775BFDC40719EEC9248A57817C7D3FF23ADE7B031DF6`.
+
+| ID | Scope | Evidence and result |
+| --- | --- | --- |
+| SIDEBAR-ATTN-01 | Current tasks above pinned and workspaces | Passed dark and light; running and unseen completion are shown once with distinct status, workspace subtitle, count and aligned controls |
+| SIDEBAR-ATTN-02 | Collapse and expand | Passed dark; rows hide and restore without changing ordinary workspaces |
+| SIDEBAR-ATTN-03 | Open unseen completion and acknowledge | Passed dark; conversation opens, count changes 2 to 1, row returns to pinned/workspace position without stale badge or duplicate |
+| SIDEBAR-ATTN-04 | Running task and process after acknowledgement | Passed dark; running task remains at top and process `49401` stays alive |
+
+Evidence: `work/sidebar-attention-e2e/sidebar-attention/manifest.json` and
+`work/sidebar-attention-light/sidebar-attention-light-sidebar/` in the UIUX
+review workspace. This is deterministic Mock evidence. Live Host transitions,
+restart restoration and account switching on the production Passkey build
+remain unverified there.
+
 ## Remaining device checks
 
 - UX-01 through UX-06 need maximum font, narrow/landscape, reduced motion/transparency and API 23 opaque fallback coverage. Real Host timings, reconnect and multi-client conflict handling are pending. The original 196 cases have not all been rerun on this HAP.
+
+- Sidebar current tasks need live Host foreground/background completion, relaunch restoration and logout/account isolation evidence on the production build. The API 26 Mock interaction and both themes passed.
 
 - Mobile layout review remains partial for all surfaces above. Check API 23 opaque fallback, maximum font, narrow/landscape, reduced motion/transparency, real Host and the rest of the Mock matrix on a matching build.
 

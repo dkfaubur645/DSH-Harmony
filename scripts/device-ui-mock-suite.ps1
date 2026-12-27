@@ -163,6 +163,8 @@ $scenarios = @(
   [pscustomobject]@{ Screen = 'process'; State = 'completed'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'sidebar'; State = 'completed'; Theme = 'dark' },
   [pscustomobject]@{ Screen = 'sidebar'; State = 'completed'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'sidebar-attention'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'sidebar-attention'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'browser'; State = 'completed'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'browser'; State = 'completed'; Theme = 'dark' },
   [pscustomobject]@{ Screen = 'preview'; State = 'document-preview'; Theme = 'light' },
@@ -321,6 +323,7 @@ function Get-ExpectedMarker {
     'process/showcase-process' { return '闪白已定位' }
     'process/showcase-dark-process' { return '重复请求已消失' }
     'sidebar/completed' { return '置顶' }
+    'sidebar/sidebar-attention' { return '当前任务' }
     'browser/completed' { return '工作区根目录' }
     'preview/document-preview' { return 'diagram.svg' }
     'preview/text-config-preview' { return 'app.conf' }
@@ -511,6 +514,14 @@ foreach ($scenario in $scenarios) {
       # driver's drawer scroll, so it is asserted on the scrolled dump.
       Assert-LayoutNodeId -LayoutPath (Join-Path $captureDir 'layout-scrolled.json') `
         -Id 'sidebar-workspace-workspace-gateway'
+    }
+    if ($scenario.Screen -eq 'sidebar' -and $scenario.State -eq 'sidebar-attention') {
+      Assert-LayoutNodeId -LayoutPath (Join-Path $captureDir 'layout.json') `
+        -Id 'sidebar-attention'
+      Assert-LayoutNodeId -LayoutPath (Join-Path $captureDir 'layout.json') `
+        -Id 'sidebar-session-showcase-streaming'
+      Assert-LayoutNodeId -LayoutPath (Join-Path $captureDir 'layout.json') `
+        -Id 'sidebar-session-showcase-files'
     }
     if ($scenario.Screen -in @('plugins', 'automation')) {
       Assert-LayoutMarker `

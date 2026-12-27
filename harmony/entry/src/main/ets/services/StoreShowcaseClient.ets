@@ -2733,6 +2733,12 @@ export class StoreShowcaseClient extends NativeHarnessClient {
 
   async request(_path: string, _method: http.RequestMethod = http.RequestMethod.GET,
     _body: string = ''): Promise<string> {
+    if (this.fixtureState === 'sidebar-attention') {
+      return '{"available":true,"running":1,"waiting":0,"completed":1,"failed":0,' +
+        '"tasks":[{"sessionId":"showcase-streaming","title":"长流持续输出","state":"running",' +
+        '"updatedAt":1761900120000},{"sessionId":"showcase-files","title":"工作区文件预览与下载",' +
+        '"state":"completed","updatedAt":1761900060000}]}';
+    }
     return JSON.stringify({
       available: true,
       running: 0,

@@ -101,7 +101,8 @@ test('only current 401s return to login, even after cached startup', async () =>
         const timers = [];
         const workspace = component('components/NativeWorkspace', ['reload', 'notifyWorkspaceReady'], {
           NativeHttpError,
-          NativeMetadataCache: { interactions() {}, read: () => ({ sessions: cached ? [{ id: 'one' }] : [] }), readLastSession() {} },
+          NativeMetadataCache: { interactions() {}, unviewedCompletions: () => new Map(),
+            read: () => ({ sessions: cached ? [{ id: 'one' }] : [] }), readLastSession() {} },
           NativeTranscriptCache: { async loadRoute() {} },
           setTimeout: run => timers.push(run),
         });

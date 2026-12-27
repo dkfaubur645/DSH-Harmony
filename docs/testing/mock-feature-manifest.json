@@ -495,6 +495,26 @@
       ]
     },
     {
+      "id": "sidebar.current-tasks",
+      "screens": [
+        "sidebar"
+      ],
+      "states": [
+        "sidebar-attention"
+      ],
+      "drivers": [
+        "device-ui-mock-suite.ps1",
+        "device-ui-sidebar-attention-e2e.ps1"
+      ],
+      "e2eIds": [
+        "SIDEBAR-ATTN-01",
+        "SIDEBAR-ATTN-02",
+        "SIDEBAR-ATTN-03",
+        "SIDEBAR-ATTN-04"
+      ],
+      "requiresInteraction": true
+    },
+    {
       "id": "sidebar.all-workspaces",
       "screens": [
         "sidebar"

@@ -113,10 +113,13 @@ export class NativeWorkspaceSnapshot {
   available: boolean = false; items: NativeWorkspaceItem[] = [];
   archivedSessionIds: string[] = []; pinnedSessionIds: string[] = [];
 }
+export class NativeCompletionAttention {
+  id: string = ''; state: string = 'completed'; at: number = 0;
+}
 export class NativeWorkspaceRow {
   key: string = ''; group: boolean = false; title: string = ''; count: number = 0;
   workspaceId: string = ''; workspaceTitle: string = ''; section: string = '';
-  pinned: boolean = false; session: NativeSession = new NativeSession();
+  pinned: boolean = false; attention: string = ''; session: NativeSession = new NativeSession();
 }
 export function nativeToolsParent(page: string): string {
   if (page === 'jobDetail') return 'jobs';
@@ -184,7 +187,10 @@ export function nativeBackToBottomHasNewContent(followTail: boolean, eventType: 
 
 export function nativeWorkspaceRows(sessions: NativeSession[], snapshot: NativeWorkspaceSnapshot, workspaceId: string,
   query: string, models: Map<string, NativeSessionModel>, activeId: string, collapsed: string[],
-  recentInteractions: Map<string, number> = new Map<string, number>()): NativeWorkspaceRow[] {
+  recentInteractions: Map<string, number> = new Map<string, number>(),
+  backgroundStates: Map<string, string> = new Map<string, string>(),
+  unviewedCompletions: Map<string, NativeCompletionAttention> = new Map<string, NativeCompletionAttention>()):
+    NativeWorkspaceRow[] {
   const workspaceBySession: Map<string, NativeWorkspaceItem> = new Map<string, NativeWorkspaceItem>();
   snapshot.items.forEach((workspace: NativeWorkspaceItem): void => {
     workspace.sessionIds.forEach((id: string): void => {
@@ -224,8 +230,49 @@ export function nativeWorkspaceRows(sessions: NativeSession[], snapshot: NativeW
     if (!workspaceId) return true;
     return workspaceBySession.get(session.id)?.workspaceId === workspaceId;
   });
+  const attentionFor = (session: NativeSession): string => {
+    const background = backgroundStates.get(session.id) || '';
+    if (background === 'waiting' || background === 'running') return background;
+    const completed = unviewedCompletions.get(session.id);
+    if (completed) return completed.state === 'failed' ? 'failed' : 'completed';
+    if (!background && session.running) return 'running';
+    return '';
+  };
+  const attentionTime = (session: NativeSession): number =>
+    Math.max(Math.max(session.updatedAt, recentInteractions.get(session.id) || 0),
+      unviewedCompletions.get(session.id)?.at || 0);
+  const attentionRank = (kind: string): number =>
+    kind === 'waiting' ? 0 : kind === 'running' ? 1 : kind === 'failed' ? 2 : 3;
+  const attentionItems = scoped.filter((session: NativeSession): boolean => !!attentionFor(session))
+    .sort((a: NativeSession, b: NativeSession): number =>
+      attentionRank(attentionFor(a)) - attentionRank(attentionFor(b)) ||
+      attentionTime(b) - attentionTime(a) || a.id.localeCompare(b.id));
+  const attentionIds: Set<string> = new Set<string>();
+  if (attentionItems.length) {
+    const header = new NativeWorkspaceRow();
+    header.key = 'section:attention:' + attentionItems.length; header.group = true; header.title = '当前任务';
+    header.workspaceId = 'attention'; header.section = 'attentionHeader';
+    header.count = attentionItems.length;
+    rows.push(header);
+    attentionItems.forEach((session: NativeSession): void => {
+      attentionIds.add(session.id);
+      if (!query && collapsed.includes('attention')) return;
+      seen.add(session.id);
+      const row = new NativeWorkspaceRow();
+      row.attention = attentionFor(session);
+      // A session keeps its identity while it moves between 当前任务 and its
+      // workspace. Include the projection in the render key so ArkUI rebuilds
+      // the retained row and header instead of showing the previous badge/count.
+      row.key = 'session:' + session.id + ':attention:' + row.attention;
+      row.session = session;
+      row.workspaceId = 'attention'; row.section = 'attentionSession';
+      row.pinned = pinned.has(session.id);
+      row.workspaceTitle = workspaceBySession.get(session.id)?.title || '';
+      rows.push(row);
+    });
+  }
   const pinnedItems = scoped.filter((session: NativeSession): boolean =>
-    session.blank !== true && pinned.has(session.id)).sort(byRecency);
+    !attentionIds.has(session.id) && session.blank !== true && pinned.has(session.id)).sort(byRecency);
   if (pinnedItems.length) {
     const header = new NativeWorkspaceRow();
     header.key = 'section:pinned'; header.group = true; header.title = '置顶';
@@ -235,7 +282,7 @@ export function nativeWorkspaceRows(sessions: NativeSession[], snapshot: NativeW
     append(pinnedItems, 'pinned');
   }
   const ordinary = scoped.filter((session: NativeSession): boolean =>
-    session.blank === true || !pinned.has(session.id));
+    !attentionIds.has(session.id) && (session.blank === true || !pinned.has(session.id)));
   if (workspaceId || !snapshot.items.length) {
     append(ordinary.sort((a: NativeSession, b: NativeSession): number => {
       if (a.blank === true && a.id === activeId) return -1;

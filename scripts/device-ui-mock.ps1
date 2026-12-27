@@ -47,6 +47,7 @@
     'interaction-question',
     'question-approval-timeout',
     'question-approval-held',
+    'sidebar-attention',
     'session-search',
     'session-search-error',
     'session-search-empty',
