@@ -315,6 +315,9 @@ function Get-FixtureReadyCriteria {
             [pscustomobject]@{ kind = 'id'; value = 'jobs-retry' }
           )
         }
+        'model-menu' {
+          return @([pscustomobject]@{ kind = 'text'; value = '模型与推理' })
+        }
       }
     }
   }

@@ -287,9 +287,9 @@ function Get-ExpectedMarker {
     'conversation/queue-resume' { return '恢复排队' }
     'conversation/queue-steering' { return '实时干预' }
     'conversation/queue-retry' { return '确认发送结果' }
-    'plugins/plugins-update-refused' { return 'Workspace Tools' }
-    'plugins/plugins-update-restored' { return 'Workspace Tools' }
-    'plugins/plugins-update-restore-failed' { return 'Workspace Tools' }
+    'plugins/plugins-update-refused' { return '更新检查未通过' }
+    'plugins/plugins-update-restored' { return '更新失败，已恢复旧版本' }
+    'plugins/plugins-update-restore-failed' { return '更新失败，旧版本未恢复' }
     'conversation/interaction-question' { return '问题卡样式检查' }
     'conversation/permission-current-read-only' { return '当前权限 · 仅可查看' }
     'conversation/permission-current-workspace' { return '当前权限 · 工作区内修改' }
@@ -300,7 +300,7 @@ function Get-ExpectedMarker {
     'conversation/model-menu' { return '模型与推理' }
     'conversation/permission-full-confirm' { return '确认启用完全权限？' }
     'conversation/permission-full-cancel' { return '确认启用完全权限？' }
-    'conversation/approval-workspace-once' { return '允许一次仅影响当前工具调用' }
+    'conversation/approval-workspace-once' { return '工作区单次审批' }
     'conversation/approval-full-once' { return '完全权限' }
     'conversation/approval-long-reason' { return '需要写入一次已确认的界面修复' }
     'conversation/approval-submitting' { return '等待审批' }
@@ -316,7 +316,7 @@ function Get-ExpectedMarker {
     'subagent/subagent-one-shot' { return '一次性子会话' }
     'subagent/subagent-unknown' { return '未知模式子会话' }
     'subagent/subagent-parent-offline' { return '父会话不可用' }
-    'subagent/showcase-subagent' { return '筛选状态检查' }
+    'subagent/showcase-subagent' { return '可继续检查' }
     'process/completed' { return '更新了计划' }
     'process/showcase-process' { return '闪白已定位' }
     'process/showcase-dark-process' { return '重复请求已消失' }
@@ -328,14 +328,14 @@ function Get-ExpectedMarker {
     'preview/tsv-preview' { return 'report.tsv' }
     'preview/delimited-error-preview' { return 'malformed.csv' }
     'preview/binary-preview' { return 'archive.zip' }
-    'preview/html-preview' { return 'DSH_SCRIPT_RAN' }
+    'preview/html-preview' { return '第 1–16 行 · 764 B' }
     'settings/completed' { return '外观与动效' }
     'settings/permission-default-setting' { return '新会话默认权限' }
     'plugins/plugins-list' { return 'Workspace Tools' }
     'plugins/plugins-empty' { return '还没有可显示的插件' }
     'plugins/plugins-error' { return '插件服务暂不可用' }
     'plugins/plugins-detail' { return '包名' }
-    'plugins/plugins-restart' { return 'DSH 重启后生效' }
+    'plugins/plugins-restart' { return '重启后生效 · 重启 DSH 后生效' }
     'plugins/plugins-install-failed' { return '无法读取插件包' }
     'automation/automation-list' { return '每日检查构建状态' }
     'automation/automation-empty' { return '还没有自动化任务' }
