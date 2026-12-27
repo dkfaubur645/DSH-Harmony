@@ -1,7 +1,8 @@
 ﻿param(
   [string]$DevEcoHome = $env:DEVECO_STUDIO_HOME,
-  [ValidateSet('community','default','store','mock')][string]$Product = 'community',
+  [ValidateSet('community','default','passkey','store','mock')][string]$Product = 'community',
   [ValidateSet('debug','release')][string]$BuildMode = 'debug',
+  [string]$BundleName = '',
   [switch]$AssembleApp
 )
 $ErrorActionPreference = 'Stop'
@@ -10,14 +11,21 @@ $ide = (Resolve-Path -LiteralPath $DevEcoHome).Path
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $project = (Resolve-Path (Join-Path $repo 'harmony')).Path
 $profile = Join-Path $project 'build-profile.json5'
+$appConfig = Join-Path $project 'AppScope/app.json5'
 $manifest = Join-Path $project 'entry/src/main/module.json5'
+$passkeyManifest = Join-Path $project 'variants/passkey/module.json5'
 $storeManifest = Join-Path $project 'variants/store/module.json5'
 $appStrings = Join-Path $project 'AppScope/resources/base/element/string.json'
+. (Join-Path $PSScriptRoot 'build-harmony-bundle.ps1')
+if ($null -ne $BundleName -and $BundleName.Length -gt 0) {
+  Assert-HarmonyBundleName -BundleName $BundleName
+}
 $buildProduct = if ($Product -eq 'community' -or $Product -eq 'default') { 'default' } else { $Product }
 $capabilityRoot = if ($buildProduct -eq 'default') { 'community' } else { $Product }
 $capabilitySource = Join-Path $project ("entry/src/{0}/ProductCapabilities.ets" -f $capabilityRoot)
 $verifyNode = Join-Path $ide 'tools/node/node.exe'
 $verifyCoverage = Join-Path $repo 'scripts/verify-mock-coverage.mjs'
+$verifyVariants = Join-Path $repo 'scripts/verify-harmony-product-variants.mjs'
 $productDisplayName = [regex]::Match(
   [IO.File]::ReadAllText($capabilitySource),
   "appDisplayName\s*:\s*string\s*=\s*'([^']+)'"
@@ -32,8 +40,17 @@ if (-not (Test-Path -LiteralPath $verifyNode)) {
 if ($LASTEXITCODE -ne 0) {
   throw 'Mock frontend coverage verification failed.'
 }
+& $verifyNode $verifyVariants
+if ($LASTEXITCODE -ne 0) {
+  throw 'HarmonyOS product variant verification failed.'
+}
 if (-not (Test-Path -LiteralPath $profile)) {
   Copy-Item -LiteralPath (Join-Path $project 'build-profile.example.json5') -Destination $profile
+}
+$effectiveBundleName = if ($null -ne $BundleName -and $BundleName.Length -gt 0) {
+  $BundleName
+} else {
+  Get-HarmonyAppBundleName -AppConfigPath $appConfig
 }
 $restoreManifest = $null
 $restoreAppStrings = $null
@@ -44,9 +61,10 @@ $savedCli = $env:DEVECO_CLI_STUDIO_PATH
 $savedPath = $env:Path
 Push-Location -LiteralPath $project
 try {
-  if ($buildProduct -eq 'store') {
+  if ($buildProduct -eq 'store' -or $buildProduct -eq 'passkey') {
     $restoreManifest = [IO.File]::ReadAllBytes($manifest)
-    Copy-Item -LiteralPath $storeManifest -Destination $manifest -Force
+    $variantManifest = if ($buildProduct -eq 'store') { $storeManifest } else { $passkeyManifest }
+    Copy-Item -LiteralPath $variantManifest -Destination $manifest -Force
   }
   $restoreAppStrings = [IO.File]::ReadAllBytes($appStrings)
   $resourceText = [Text.Encoding]::UTF8.GetString($restoreAppStrings)
@@ -72,15 +90,22 @@ try {
     & (Join-Path $ide 'tools/ohpm/bin/ohpm.bat') install
     if ($LASTEXITCODE -ne 0) { throw 'ohpm install failed' }
     $hvigor = Join-Path $ide 'tools/hvigor/bin/hvigorw.js'
-    if ($AssembleApp) {
-      # AppGallery uploads the signed .app bundle, not a bare HAP. assembleApp
-      # packages every module and signs the bundle with the product's
-      # signingConfig, so the store product must keep signingConfig 'store'.
-      & (Join-Path $env:NODE_HOME 'node.exe') $hvigor --mode project -p "product=$buildProduct" -p "buildMode=$BuildMode" assembleApp --no-daemon
-    } else {
-      & (Join-Path $env:NODE_HOME 'node.exe') $hvigor --mode module -p "product=$buildProduct" -p "module=entry@$buildProduct" -p "buildMode=$BuildMode" assembleHap --no-daemon
+    Write-Host "Building $buildProduct ($BuildMode) with bundleName $effectiveBundleName"
+    $buildAction = {
+      if ($AssembleApp) {
+        # AppGallery uploads the signed .app bundle, not a bare HAP. assembleApp
+        # packages every module and signs the bundle with the product's
+        # signingConfig, so the store product must keep signingConfig 'store'.
+        & (Join-Path $env:NODE_HOME 'node.exe') $hvigor --mode project -p "product=$buildProduct" -p "buildMode=$BuildMode" assembleApp --no-daemon
+      } else {
+        & (Join-Path $env:NODE_HOME 'node.exe') $hvigor --mode module -p "product=$buildProduct" -p "module=entry@$buildProduct" -p "buildMode=$BuildMode" assembleHap --no-daemon
+      }
+      if ($LASTEXITCODE -ne 0) { throw "HarmonyOS build failed: $LASTEXITCODE" }
     }
-    if ($LASTEXITCODE -ne 0) { throw "HarmonyOS build failed: $LASTEXITCODE" }
+    # bundleName is embedded into ets/modules.abc during compilation. Update
+    # the source manifest and any product bundleName in the ignored build
+    # profile just for this build, then restore both files byte-for-byte.
+    Invoke-WithCustomHarmonyBundleName -AppConfigPath $appConfig -ProfilePath $profile -BundleName $BundleName -Action $buildAction
     if ($AssembleApp -and $buildProduct -eq 'store') {
       # AppGallery rejects a bundle whose HAP declares a permission the release
       # Profile did not approve (error 7014), which is what happens when the

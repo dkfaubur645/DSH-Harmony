@@ -420,7 +420,7 @@ export function verifyMockCoverage(root = defaultRoot) {
   if (!exampleProfile.includes('"name": "mock"')) {
     failures.push('example build profile is missing the mock product');
   }
-  if (!/ValidateSet\('community','default','store','mock'\)/.test(buildScript)) {
+  if (!/ValidateSet\('community','default','passkey','store','mock'\)/.test(buildScript)) {
     failures.push('build-harmony.ps1 does not accept the mock product');
   }
   if (!mockScript.includes('-Product mock')) {

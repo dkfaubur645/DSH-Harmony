@@ -75,7 +75,7 @@ DSH Harmony builds one native workspace in ArkUI: sessions, work processes, mode
 Login stays flexible:
 
 - **Harness native login** is the default and works with LAN or public deployments.
-- **Pocket ID / Passkey** is optional for HTTPS environments and uses the system Passkey flow.
+- **Pocket ID / Passkey** is optional for HTTPS environments and uses the system Passkey flow; it appears only in the explicit `passkey` product built and installed with an approved FIDO2 permission.
 
 ## Focused without getting in the way
 
@@ -97,7 +97,7 @@ Send this prompt to DSH. An agent with `plugin_manager` support will install the
 Follow https://github.com/stlin256/DSH-Harmony/blob/main/docs/PLUGIN-INSTALL.md to install and enable DSH Harmony. Use dsh-harmony-plugin-0.5.0.tgz from the matching plugin-v0.5.0 release, then verify that @dsh-harmony/plugin is running and report its version.
 ```
 
-You can also open **Plugins → Add plugin** in DSH and paste the same versioned tarball URL. Then open DSH Harmony, enter the service origin and choose native login or Passkey.
+You can also open **Plugins → Add plugin** in DSH and paste the same versioned tarball URL. Then open DSH Harmony and enter the service origin for native login; Passkey appears only in an explicit `passkey` build installed with an approved FIDO2 ACL.
 
 [Plugin installation](docs/PLUGIN-INSTALL.md) · [Deployment](docs/DEPLOYMENT.md) · [Passkey](docs/OIDC-DEPLOYMENT.md)
 

@@ -1,5 +1,9 @@
 # AppGallery ACL-safe store variant
 
+> 本文记录 2026-10-31 的 Store 变体决策。2026-12-27 起，默认社区产物也不再
+> 申请 FIDO2，Passkey 改为显式 `passkey` 产品，见
+> [community ACL 变体](2026-12-27-community-acl-variant.md)。
+
 ## User requirement
 
 The current signed Store `.app` is rejected by AppGallery even though it is a

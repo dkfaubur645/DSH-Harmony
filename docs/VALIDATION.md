@@ -152,7 +152,10 @@ Node.js 24 的 `npm test` 覆盖：
 
 ## 接手验收顺序
 
-1. 先按 DEPLOYMENT.md 编译原生工程。记录 DevEco/SDK/设备 OS 版本、签名 profile 是否包含 FIDO2 权限及 Push 能力，修复并回传具体编译诊断。
+1. 先按 DEPLOYMENT.md 编译原生工程。记录 DevEco/SDK/设备 OS 版本、构建产品及
+   Push 能力。`community`、`store` 与 `mock` 不应声明
+   `ACCESS_FIDO2_ONLINEAUTH`。只有测试 Passkey 时才构建 `passkey`，并记录
+   签名 Profile 是否实际获批该 ACL，修复并回传具体编译诊断。
 2. 在系统浏览器打开 HTTPS 网关，首次密钥注册 Passkey，再退出后登录。确认无效密钥、错误域名不能注册/登录；手机时钟、域名及 TLS 证书正确。
 3. 在 APP 重复测试 Passkey 弹窗、取消验证、成功登录、重启保留登录；测试网关设为 Passkey 时，APP 选无验证仍不能绕过。无验证部署需单独启用服务端开关。
 4. 在原版 Harness 中创建会话，发送任务，检查实时流、工具、历史和文件上传。测试 native 返回、刷新、断网提示、无效证书拒绝、站外跳转拦截及系统安全区域。

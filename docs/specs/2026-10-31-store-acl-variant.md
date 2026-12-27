@@ -1,5 +1,9 @@
 # AppGallery ACL-safe store variant implementation
 
+> 本文记录当时的 Store 与默认产品分工。2026-12-27 起，主清单不再声明
+> FIDO2，Passkey 由显式 `passkey` 产品承载，见
+> [community ACL 变体](2026-12-27-community-acl-variant.md)。
+
 ## Product contract
 
 | Product | Login modes | FIDO2 ACL | Push Kit |

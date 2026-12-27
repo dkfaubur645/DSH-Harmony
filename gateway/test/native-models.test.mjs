@@ -488,17 +488,35 @@ test('navigation polish keeps the drawer, uses incremental browsing and guarded 
   assert.match(diff,/accessibilityText\(this\.copied \? '已复制 Diff' : '复制 Diff'\)/);
 });
 
-test('About reads the installed bundle version instead of a source constant', () => {
+test('BuildInfo reads the installed bundle identity instead of source constants', () => {
   const kits = { '@kit.AbilityKit': { bundleManager: {
     BundleFlag: { GET_BUNDLE_INFO_DEFAULT: 0 },
     getBundleInfoForSelfSync: flag => {
       assert.equal(flag, 0);
-      return { versionName: '9.8.7' };
+      return { name: 'io.github.example.dshharmony', versionName: '9.8.7' };
     }
   } }, 'entry/ProductCapabilities': {
     ProductCapabilities: { appDisplayName: 'DSH Mobile' }
   } };
   const { BuildInfo } = load('BuildInfo', kits);
+  assert.equal(BuildInfo.bundleName, 'io.github.example.dshharmony');
+  const missingName = load('BuildInfo', {
+    '@kit.AbilityKit': { bundleManager: {
+      BundleFlag: { GET_BUNDLE_INFO_DEFAULT: 0 },
+      getBundleInfoForSelfSync: () => ({ versionName: '9.8.7' })
+    } },
+    'entry/ProductCapabilities': { ProductCapabilities: { appDisplayName: 'DSH Mobile' } }
+  }).BuildInfo;
+  assert.equal(missingName.bundleName, 'io.github.stlin256.dshharmony');
+  const unavailable = load('BuildInfo', {
+    '@kit.AbilityKit': { bundleManager: {
+      BundleFlag: { GET_BUNDLE_INFO_DEFAULT: 0 },
+      getBundleInfoForSelfSync: () => { throw new Error('bundle manager unavailable'); }
+    } },
+    'entry/ProductCapabilities': { ProductCapabilities: { appDisplayName: 'DSH Mobile' } }
+  }).BuildInfo;
+  assert.equal(unavailable.version, '未知');
+  assert.equal(unavailable.bundleName, 'io.github.stlin256.dshharmony');
   const pluginVersion = JSON.parse(readFileSync(new URL(
     '../../plugins/dsh-harmony/package.json', import.meta.url), 'utf8')).version;
   assert.equal(BuildInfo.version, '9.8.7');

@@ -10,17 +10,39 @@ HarmonyOS 原生工程位于本目录。仓库根目录 README 提供产品、�
 
 | 产品 | Push Kit | 后台通知 | 用途 |
 | --- | --- | --- | --- |
-| `community` | 包含 | 由 Push Kit 送达 | 社区签名版；服务器插件使用项目服务帐号推送 |
+| `community` | 包含 | 由 Push Kit 送达 | 社区自签与自装版；不申请受限 FIDO2 ACL |
+| `passkey` | 包含 | 由 Push Kit 送达 | 显式启用 Passkey；签名 Profile 必须已获批 FIDO2 ACL |
 | `store` | 不包含 Push Kit SDK | 可选监测运行中任务 | 应用商店及普通开发者构建 |
 | `mock` | 不包含 | 不适用 | 仅供前端开发与设备自动化；默认加载确定性本地数据，不访问网络 |
 
-`community` 和 `mock` 的展示名为 **DSH Harmony**，`store` 的展示名为
+`community`、`passkey` 和 `mock` 的展示名为 **DSH Harmony**，`store` 的展示名为
 **DSH Mobile**。展示名由各产品的 `ProductCapabilities.appDisplayName`
 控制，构建脚本会同步桌面 `app_name` 并在构建结束后恢复源资源。bundle name
-保持为 `io.github.stlin256.dshharmony`。需要在 Huawei 开发者中心登记这个应用后，才能为该应用申请应用签名和 Push Kit 能力。此仓库不保存应用签名、服务帐号或开发者凭据。
+默认为 `io.github.stlin256.dshharmony`。需要在 Huawei 开发者中心登记这个应用
+后，才能为该应用申请应用签名和 Push Kit 能力。此仓库不保存应用签名、服务
+帐号或开发者凭据。
+
+自签用户可以在编译时传入自己的包名：
+
+```powershell
+.\scripts\build-harmony.ps1 -Product community -BuildMode release `
+  -BundleName io.github.example.dshharmony
+```
+
+`-BundleName` 会在编译前临时更新 `AppScope/app.json5` 与本机
+`build-profile.json5` 中的 product `bundleName`，成功后或失败时都按原始字节
+恢复。包名会编入 `ets/modules.abc`，因此不能只改构建后的 `module.json`。
+本机 `signingConfigs` 必须使用为新包名申请的 Profile，或清空
+`signingConfigs` 并移除 product 的 `signingConfig` 以生成未签名 HAP。
+没有 DevEco Studio 界面时的独立签名步骤、受限权限、证书链顺序和 HAP ZIP
+限制见 [发布打包文档](../docs/RELEASE-PACKAGING.md)。
 
 社区版在 HarmonyOS 工程内继续复用 `default` target，以保持既有签名资料和
-升级路径兼容；产品脚本对外统一使用 `community`。
+升级路径兼容；产品脚本对外统一使用 `community`。主清单只声明 `INTERNET`
+与 `KEEP_BACKGROUND_RUNNING`，所以普通调试证书可以直接重签安装。
+`passkey` 使用独立 capability root，并由构建脚本临时换入包含
+`ACCESS_FIDO2_ONLINEAUTH` 的变体清单。没有该受限 ACL 的证书或 Profile
+不能安装 `passkey` 包。
 
 ## 本机构建
 
@@ -31,14 +53,20 @@ HarmonyOS 原生工程位于本目录。仓库根目录 README 提供产品、�
 
 ```powershell
 .\scripts\build-harmony.ps1 -Product community -BuildMode release
+.\scripts\build-harmony.ps1 -Product passkey -BuildMode release
 .\scripts\build-harmony.ps1 -Product store -BuildMode release
 .\scripts\build-harmony.ps1 -Product mock -BuildMode release
 ```
 
-直接使用 DevEco CLI 时，命令如下：
+需要使用自己的包名时追加
+`-BundleName io.github.example.dshharmony`。该参数也适用于
+`-BuildMode debug` 和 `-AssembleApp`。
+
+直接使用 DevEco CLI 时，`community`、`store` 和 `mock` 命令如下：
 
 社区版的底层 target 仍为 `default`；下面的 `devecocli` 命令是绕过产品脚本时的
-直接构建方式。
+安全默认构建方式。`passkey` 需要在编译前换入权限清单，必须通过
+`scripts/build-harmony.ps1 -Product passkey` 构建。
 
 ```sh
 devecocli signature generate --product default

@@ -80,9 +80,15 @@ Harness 的服务环境中设置 `POCKET_EVENT_SECRET`，与网关 `EVENT_SECRET
 工程沿用参考项目的 SDK 26 / 最低 API 23 配置及 Hvigor 6 模型。需安装包含该 SDK 的 DevEco Studio；如果测试机 SDK 不同，请在 IDE 内选择实际已安装且支持所用 API 的版本，并记录调整，不要将签名配置提交。
 
 1. 打开 `harmony/`，复制 `build-profile.example.json5` 为 `build-profile.json5`。
-2. 在 IDE 里配置 app signing，使 bundle/证书/设备/profile 匹配 AGC。签名必须包含 `ohos.permission.ACCESS_FIDO2_ONLINEAUTH`，并具备 Push Kit 能力。
-3. 同步 ohpm 依赖，Build HAP；可选使用 `scripts/build-harmony.ps1 -DevEcoHome <本机DevEco目录>`，脚本会创建忽略的本机 profile 并调用 ohpm/Hvigor。
-4. 产物预期为 `harmony/entry/build/default/outputs/default/entry-default-signed.hap`。用 DevEco 或 HDC 安装并启动 EntryAbility。
+2. 在 IDE 里配置 app signing，使 bundle/证书/设备/profile 匹配 AGC。普通
+   `community` 构建不申请受限 FIDO2 ACL。本文的 Passkey 流程必须用
+   `scripts/build-harmony.ps1 -Product passkey` 构建，签名 Profile 还必须
+   已获批 `ohos.permission.ACCESS_FIDO2_ONLINEAUTH` 并具备 Push Kit 能力。
+3. 同步 ohpm 依赖并调用 `scripts/build-harmony.ps1 -DevEcoHome <本机DevEco目录>
+   -Product passkey`；脚本会创建忽略的本机 profile、换入 Passkey 权限清单并
+   调用 ohpm/Hvigor，结束后恢复主清单。
+4. 产物预期为 `harmony/entry/build/passkey/outputs/passkey/entry-passkey-signed.hap`。用
+   DevEco 或 HDC 安装并启动 EntryAbility。
 5. 首次启动填写 **网关 HTTPS 源地址**，不是本机 Harness 端口。Passkey RP ID 是该域名，域名更换后已有 Passkey 无法继续用于新域名。
 
 应用使用 ArkWeb 系统 Passkey，不使用 JS 模拟成功或绕过服务端校验。当前环境没有 SDK，以上为工程交接路径，需由接手者实际执行编译；编译错误和运行结果请按 VALIDATION.md 记录。

@@ -38,9 +38,6 @@
         "name": "ohos.permission.INTERNET"
       },
       {
-        "name": "ohos.permission.ACCESS_FIDO2_ONLINEAUTH"
-      },
-      {
         "name": "ohos.permission.KEEP_BACKGROUND_RUNNING",
         "reason": "$string:background_monitor_reason",
         "usedScene": {

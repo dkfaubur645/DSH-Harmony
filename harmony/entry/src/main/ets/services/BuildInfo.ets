@@ -7,7 +7,7 @@ export class BuildInfo {
     ProductCapabilities.appDisplayName.replace(/[^A-Za-z0-9_-]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'app';
   static readonly version: string = BuildInfo.installedVersion();
-  static readonly bundleName: string = 'io.github.stlin256.dshharmony';
+  static readonly bundleName: string = BuildInfo.installedBundleName();
   static readonly author: string = 'stlin256';
   static readonly authorProfile: string = 'https://github.com/stlin256';
   static readonly repository: string = 'https://github.com/stlin256/DSH-Harmony';
@@ -30,6 +30,15 @@ export class BuildInfo {
         bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).versionName || '未知';
     } catch (_) {
       return '未知';
+    }
+  }
+
+  private static installedBundleName(): string {
+    try {
+      return bundleManager.getBundleInfoForSelfSync(
+        bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT).name || 'io.github.stlin256.dshharmony';
+    } catch (_) {
+      return 'io.github.stlin256.dshharmony';
     }
   }
 }

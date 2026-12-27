@@ -12,29 +12,48 @@ App 默认选“原生登录”，填写服务地址及控制台启动 URL 中 `
 
 [部署流程与工具](OIDC-DEPLOYMENT.md)支持已有认证网关接入，也提供从零准备网关的模板。Passkey 要求 HTTPS 和手机受信任的证书，局域网与公网均可部署。
 
+App 只有在显式构建并安装 `passkey` 产品时才会显示 Passkey；该产品的签名
+Profile 必须已获批 `ohos.permission.ACCESS_FIDO2_ONLINEAUTH`。
+
 App 填工作空间入口，身份服务地址由已配置的网关返回。强制 Pocket ID 的入口要求选择 Passkey；仅安装插件的 Harness 入口使用原生访问密钥。其他项目的设备 bearer relay 协议地址不能作为本 App 地址。
 
 ## 通知
 
 插件直接监听真实 `session/event` 并写入 SQLite，无需另装 `pocket-notify` 或配置公网事件密钥。保存任务名、状态与路由标识，不提交对话正文。历史继承事件被过滤，取消不作为完成提醒。
 
-社区 `default` target HAP 使用 Huawei Push Kit。需要已登记的 Harmony 应用、Push Kit 能力和项目级服务账号 JSON。将 Harness 服务的 `HUAWEI_SERVICE_ACCOUNT` 设为受限文件路径，不要提交私钥。`HUAWEI_TEST_MESSAGE` 默认为 true，类别默认为 MARKETING。`store` HAP 不打包 Push Kit；可选开启任务运行时后台监测，应用只在存在运行中任务时申请系统长时任务，并在任务结束后停止。
+社区 `default` target 与显式 `passkey` target HAP 使用 Huawei Push Kit。需要已登记的
+Harmony 应用、Push Kit 能力和项目级服务账号 JSON。将 Harness 服务的
+`HUAWEI_SERVICE_ACCOUNT` 设为受限文件路径，不要提交私钥。
+`HUAWEI_TEST_MESSAGE` 默认为 true，类别默认为 MARKETING。`store` HAP
+不打包 Push Kit；可选开启任务运行时后台监测，应用只在存在运行中任务时申请
+系统长时任务，并在任务结束后停止。
 
 ## 编译和安装 App
 
-安装含 SDK 26 的 DevEco Studio。在 `harmony/` 将 `build-profile.example.json5` 复制为被 Git 忽略的 `build-profile.json5`，配置 bundle、开发证书、设备和 Profile。Passkey 需要 `ohos.permission.ACCESS_FIDO2_ONLINEAUTH`。
+安装含 SDK 26 的 DevEco Studio。在 `harmony/` 将
+`build-profile.example.json5` 复制为被 Git 忽略的
+`build-profile.json5`，配置 bundle、开发证书、设备和 Profile。
 
-`build-profile.example.json5` 定义了 `default`、`store` 和 `mock` target。`default`
-target 承载社区 Push Kit 构建，`store` 不含 Push Kit；产品脚本对外使用
-`community` 和 `store`。保留本机签名资料，将两个发布产品的 `bundleName`
-设置为开发者中心登记的应用 ID，并分别使用需要的签名配置。
+`community`、`store` 与 `mock` 只申请 `INTERNET` 和
+`KEEP_BACKGROUND_RUNNING`，普通调试证书可以直接重签安装。Passkey 需要的
+`ohos.permission.ACCESS_FIDO2_ONLINEAUTH` 属于受限权限，只有已获批该 ACL
+的 Profile 才能构建 `passkey` 产品。普通调试证书不要启用该产品。
+
+`build-profile.example.json5` 定义了 `default`、`passkey`、`store` 和
+`mock` target。`default` target 承载社区 Push Kit 构建，`passkey` 复用相同的
+bundle name 与 `default` 签名配置并申请 FIDO2 ACL，`store` 不含 Push Kit。
+已有本机 `build-profile.json5` 需要合并新增的 `passkey` product 与 target。
+保留本机签名资料，将发布产品的 `bundleName` 设置为开发者中心登记的应用
+ID，并分别使用需要的签名配置。
 
 ```bash
 .\scripts\build-harmony.ps1 -Product community -BuildMode release
+.\scripts\build-harmony.ps1 -Product passkey -BuildMode release
 .\scripts\build-harmony.ps1 -Product store -BuildMode release
 ```
 
-绕过产品脚本直接使用 DevEco CLI 时，社区版仍使用底层 `default` target：
+绕过产品脚本直接使用 DevEco CLI 时，社区版仍使用底层 `default` target。
+`passkey` 必须使用产品脚本，因为脚本会在编译前换入包含 FIDO2 的模块清单：
 
 ```bash
 devecocli signature generate --product default
@@ -44,7 +63,11 @@ devecocli build --product store --build-mode release
 devecocli run --module entry@default --product default --build-mode release --skip-build
 ```
 
-使用同一产品的相同签名覆盖更新，保留数据。两个产品分别输出到 `harmony/entry/build/default/outputs/default/` 和 `harmony/entry/build/store/outputs/store/`。
+使用同一产品的相同签名覆盖更新，保留数据。产品分别输出到
+`harmony/entry/build/default/outputs/default/`、
+`harmony/entry/build/passkey/outputs/passkey/`、
+`harmony/entry/build/store/outputs/store/` 与
+`harmony/entry/build/mock/outputs/mock/`。
 
 ## 浏览器和维护
 

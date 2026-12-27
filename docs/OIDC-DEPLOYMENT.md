@@ -2,6 +2,12 @@
 
 默认原生登录只需安装 [`@dsh-harmony/plugin`](../plugins/dsh-harmony/README.md)，使用 Harness 启动 URL 的访问密钥。以下内容仅用于可选的 Pocket ID Passkey 登录。原生模式可用 HTTP/HTTPS；Passkey 模式必须使用 HTTPS。两者均可部署在局域网或公网。
 
+App 端只有在显式构建 `passkey` 产品并配置已获批
+`ohos.permission.ACCESS_FIDO2_ONLINEAUTH` 的签名 Profile 时才会显示并接受
+Passkey 登录。普通自签的 `community`、`store` 与 `mock` 构建隐藏该入口，
+保存过的 Passkey 选择会回到原生登录。构建命令见
+[RELEASE-PACKAGING.md](RELEASE-PACKAGING.md)。
+
 ## 已有 Pocket ID 和 Harness OIDC 网关
 
 准备 Node.js 24.9+、Python 3、pnpm 和 systemd。先运行 `node scripts/package-plugin.mjs`，把生成的 `.tgz` 解包到发布目录的 `plugins/dsh-harmony/`；该目录必须包含脚本验证过的生产依赖，不能只复制仓库中的轻量 `plugins/dsh-harmony/`。同时将 `deploy/` 放在 `/srv/dsh-harmony/releases/<release>/`，然后执行：
@@ -52,7 +58,7 @@ sudo systemctl restart deepseek-harness harness-gateway
 
 Native login is the default and requires only the single `@dsh-harmony/plugin` installed in Harness. Enter the Web origin and access key from Harness's startup URL. HTTP and HTTPS are supported on LAN or public deployments; configure standard Harness binding and trusted hosts as appropriate.
 
-Pocket ID login is optional and requires HTTPS. Build and extract the self-contained plugin artifact into `plugins/dsh-harmony/` under the release directory. The lightweight source directory by itself is not a deployable plugin because its nested gateway imports production dependencies. The bundled MIT OIDC gateway, `bootstrap-passkey.py`, `install-pocket-id.py`, environment/service templates and Caddy example provide the remaining deployment tools. Register a confidential Pocket ID OIDC client with PKCE S256 and the workspace's `/_gateway/callback`, keep credentials in the private server environment, and apply the installation command above. The installer verifies the staged plugin imports before switching releases, prepares backups and configuration without restarting services. Restart only after checking that Harness has no running tasks.
+Pocket ID login is optional and requires HTTPS. On the App side, Passkey login is available only in the explicit `passkey` product signed with a Profile approved for `ohos.permission.ACCESS_FIDO2_ONLINEAUTH`. Ordinary `community`, `store` and `mock` builds hide the option and fall back to native login. Build and extract the self-contained plugin artifact into `plugins/dsh-harmony/` under the release directory. The lightweight source directory by itself is not a deployable plugin because its nested gateway imports production dependencies. The bundled MIT OIDC gateway, `bootstrap-passkey.py`, `install-pocket-id.py`, environment/service templates and Caddy example provide the remaining deployment tools. Register a confidential Pocket ID OIDC client with PKCE S256 and the workspace's `/_gateway/callback`, keep credentials in the private server environment, and apply the installation command above. The installer verifies the staged plugin imports before switching releases, prepares backups and configuration without restarting services. Restart only after checking that Harness has no running tasks.
 
 The adapter forwards `/pocket/*` only after verifying the existing OIDC session and strips browser-supplied attestation headers. The plugin requires both a loopback peer and the private adapter key. Native login independently uses Harness's public token exchange and signed-cookie validation. No additional companion daemon or relay is required. The App permits the configured identity origin for navigation; its native JavaScript bridge remains restricted to the workspace origin.
 

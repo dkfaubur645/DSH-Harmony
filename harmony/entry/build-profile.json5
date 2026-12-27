@@ -3,6 +3,7 @@
   "buildOption": {},
   "targets": [
     { "name": "default", "source": { "sourceRoots": ["./src/community"] } },
+    { "name": "passkey", "source": { "sourceRoots": ["./src/passkey"] } },
     { "name": "store", "source": { "sourceRoots": ["./src/store"] } },
     { "name": "mock", "source": { "sourceRoots": ["./src/mock"] } }
   ]

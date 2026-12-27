@@ -1,11 +1,24 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = process.cwd();
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const mainManifest = readFileSync(join(root, 'harmony/entry/src/main/module.json5'), 'utf8');
+const passkeyManifest = readFileSync(
+  join(root, 'harmony/variants/passkey/module.json5'),
+  'utf8',
+);
 const storeManifest = readFileSync(join(root, 'harmony/variants/store/module.json5'), 'utf8');
 const communityCapabilities = readFileSync(
   join(root, 'harmony/entry/src/community/ProductCapabilities.ets'),
+  'utf8',
+);
+const passkeyCapabilities = readFileSync(
+  join(root, 'harmony/entry/src/passkey/ProductCapabilities.ets'),
+  'utf8',
+);
+const passkeyPushKit = readFileSync(
+  join(root, 'harmony/entry/src/passkey/PushKitAdapter.ets'),
   'utf8',
 );
 const storeCapabilities = readFileSync(
@@ -84,35 +97,89 @@ const layeredImage = JSON.parse(
   ),
 );
 const fido = 'ohos.permission.ACCESS_FIDO2_ONLINEAUTH';
+const internet = 'ohos.permission.INTERNET';
+const background = 'ohos.permission.KEEP_BACKGROUND_RUNNING';
 const failures = [];
 function appDisplayName(source) {
   return source.match(/appDisplayName\s*:\s*string\s*=\s*(['"])(.*?)\1/)?.[2] || '';
 }
+function declaredPermissions(source, label) {
+  try {
+    return (JSON.parse(source).module?.requestPermissions || [])
+      .map((entry) => entry.name);
+  } catch (error) {
+    failures.push(`${label} must remain valid JSON: ${error.message}`);
+    return null;
+  }
+}
+function requireExactPermissions(label, declared, expected) {
+  if (!declared) return;
+  const actualSorted = [...declared].sort();
+  const expectedSorted = [...expected].sort();
+  if (JSON.stringify(actualSorted) !== JSON.stringify(expectedSorted)) {
+    failures.push(
+      `${label} permissions must be exactly [${expectedSorted.join(', ')}], ` +
+      `found [${actualSorted.join(', ')}]`,
+    );
+  }
+}
 
 const communityName = appDisplayName(communityCapabilities);
+const passkeyName = appDisplayName(passkeyCapabilities);
 const storeName = appDisplayName(storeCapabilities);
 const mockName = appDisplayName(mockCapabilities);
 
-if (!mainManifest.includes(fido)) {
-  failures.push('default manifest must request the FIDO2 ACL');
-}
-if (storeManifest.includes(fido)) {
-  failures.push('store manifest must not request the FIDO2 ACL');
-}
-for (const required of ['ohos.permission.INTERNET', 'ohos.permission.KEEP_BACKGROUND_RUNNING']) {
-  if (!mainManifest.includes(required) || !storeManifest.includes(required)) {
-    failures.push(`both manifests must retain ${required}`);
+requireExactPermissions(
+  'main manifest (community/default/mock)',
+  declaredPermissions(mainManifest, 'main manifest'),
+  [internet, background],
+);
+requireExactPermissions(
+  'Passkey manifest',
+  declaredPermissions(passkeyManifest, 'Passkey manifest'),
+  [internet, fido, background],
+);
+requireExactPermissions(
+  'Store manifest',
+  declaredPermissions(storeManifest, 'Store manifest'),
+  [internet, background],
+);
+for (const [name, source] of [
+  ['community', communityCapabilities],
+  ['store', storeCapabilities],
+  ['mock', mockCapabilities],
+]) {
+  if (!/supportsPasskey:\s*boolean\s*=\s*false/.test(source)) {
+    failures.push(`${name} product must not advertise unsupported Passkey access`);
   }
 }
-if (!/supportsPasskey:\s*boolean\s*=\s*true/.test(communityCapabilities)) {
-  failures.push('community product must advertise Passkey support');
+if (!/supportsPasskey:\s*boolean\s*=\s*true/.test(passkeyCapabilities)) {
+  failures.push('passkey product must advertise the Passkey capability it requests');
 }
-if (!/supportsPasskey:\s*boolean\s*=\s*false/.test(storeCapabilities)) {
-  failures.push('store product must not advertise Passkey support');
+if (!indexSource.includes(
+  "this.mode = ProductCapabilities.supportsPasskey && savedLoginMode === 'passkey' ? 'passkey' : 'native';",
+) ||
+    !indexSource.includes(
+      "if (!ProductCapabilities.supportsPasskey && savedLoginMode === 'passkey')",
+    ) ||
+    !indexSource.includes("this.store.putSync('mode', 'native');") ||
+    !indexSource.includes(
+      "if (!ProductCapabilities.supportsPasskey && this.mode === 'passkey') this.mode = 'native';",
+    ) ||
+    !indexSource.includes('showPasskey: ProductCapabilities.supportsPasskey,')) {
+  failures.push('login flow must hide and downgrade Passkey when the product lacks that permission');
+}
+if (!launchSource.includes('@Prop showPasskey: boolean = false;') ||
+    !/if\s*\(this\.showPasskey\)\s*\{[\s\S]*?modeButton\('Pocket ID · Passkey'/.test(launchSource)) {
+  failures.push('launch surface must render Passkey only behind showPasskey');
+}
+if (!/supported:\s*boolean\s*=\s*true/.test(passkeyPushKit)) {
+  failures.push('passkey product must retain the community Push Kit capability');
 }
 if (!/supportsMockFixtures:\s*boolean\s*=\s*false/.test(communityCapabilities) ||
+    !/supportsMockFixtures:\s*boolean\s*=\s*false/.test(passkeyCapabilities) ||
     !/supportsMockFixtures:\s*boolean\s*=\s*false/.test(storeCapabilities)) {
-  failures.push('community and store products must not auto-select Mock fixtures');
+  failures.push('community, passkey and store products must not auto-select Mock fixtures');
 }
 if (!/supportsMockFixtures:\s*boolean\s*=\s*true/.test(mockCapabilities)) {
   failures.push('mock product must auto-select Mock fixtures');
@@ -126,6 +193,7 @@ if (!/supportsStoreReview:\s*boolean\s*=\s*true/.test(storeCapabilities) ||
 }
 for (const [name, source] of [
   ['community', communityCapabilities],
+  ['passkey', passkeyCapabilities],
   ['mock', mockCapabilities],
 ]) {
   if (!/supportsStoreReview:\s*boolean\s*=\s*false/.test(source) ||
@@ -259,6 +327,9 @@ for (const [name, source, required] of [
 if (communityName !== 'DSH Harmony') {
   failures.push('community product display name must be DSH Harmony');
 }
+if (passkeyName !== 'DSH Harmony') {
+  failures.push('passkey product display name must be DSH Harmony');
+}
 if (mockName !== 'DSH Harmony') {
   failures.push('mock product display name must be DSH Harmony');
 }
@@ -281,6 +352,33 @@ if (!buildScript.includes('appDisplayName') ||
     !/try\s*\{[\s\S]*?ReadAllBytes\(\$appStrings\)[\s\S]*?\}\s*finally\s*\{[\s\S]*?WriteAllBytes\(\$appStrings, \$restoreAppStrings\)/s.test(buildScript)) {
   failures.push('build script must sync and restore the launcher name from the selected product');
 }
+const manifestStageIndex = buildScript.indexOf(
+  "if ($buildProduct -eq 'store' -or $buildProduct -eq 'passkey')",
+);
+const manifestRestoreIndex = buildScript.indexOf(
+  '[IO.File]::WriteAllBytes($manifest, $restoreManifest)',
+);
+const manifestFinallyIndex = buildScript.lastIndexOf(
+  '} finally {',
+  manifestRestoreIndex,
+);
+if (!buildScript.includes("'community','default','passkey','store','mock'") ||
+    !buildScript.includes('variants/passkey/module.json5') ||
+    !buildScript.includes("$variantManifest = if ($buildProduct -eq 'store') { $storeManifest } else { $passkeyManifest }") ||
+    manifestStageIndex < 0 ||
+    manifestFinallyIndex <= manifestStageIndex ||
+    manifestRestoreIndex <= manifestStageIndex ||
+    !buildScript.includes('[IO.File]::ReadAllBytes($manifest)') ||
+    !buildScript.includes('Copy-Item -LiteralPath $variantManifest -Destination $manifest -Force')) {
+  failures.push('build script must stage and restore the store and passkey manifests');
+}
+if (!entryBuildProfile.includes('"name": "passkey"') ||
+    !entryBuildProfile.includes('./src/passkey')) {
+  failures.push('entry build profile must declare the passkey target and source root');
+}
+if ((exampleBuildProfile.match(/"name": "passkey"/g) || []).length < 2) {
+  failures.push('example build profile must declare the passkey product and target');
+}
 if (!entryBuildProfile.includes('"name": "mock"') ||
     !entryBuildProfile.includes('./src/mock')) {
   failures.push('entry build profile must declare the mock target and source root');
@@ -291,7 +389,7 @@ if (!exampleBuildProfile.includes('"name": "mock"')) {
 if (!appConfig.includes('"icon": "$media:app_layered_image"')) {
   failures.push('app config must reference the layered launcher icon');
 }
-for (const manifest of [mainManifest, storeManifest]) {
+for (const manifest of [mainManifest, passkeyManifest, storeManifest]) {
   if (!manifest.includes('"icon": "$media:app_layered_image"')) {
     failures.push('entry Ability must reference the layered launcher icon');
   }

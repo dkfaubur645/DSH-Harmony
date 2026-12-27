@@ -75,7 +75,7 @@ DSH Harmony 以 ArkUI 构建单一原生工作空间：会话、工作过程、�
 登录保持灵活：
 
 - **Harness 原生登录**是默认选项，可连接局域网或公网地址。
-- **Pocket ID · Passkey**是可选选项，在 HTTPS 环境中使用系统 Passkey。
+- **Pocket ID · Passkey**是可选选项，在 HTTPS 环境中使用系统 Passkey；只有显式构建并安装已获批 FIDO2 权限的 `passkey` 产品才会显示。
 
 ## 清晰，但不打断思路
 
@@ -97,7 +97,7 @@ DSH Harmony 以 ArkUI 构建单一原生工作空间：会话、工作过程、�
 请按 https://github.com/stlin256/DSH-Harmony/blob/main/docs/PLUGIN-INSTALL.md 安装并启用 DSH Harmony 插件，使用与 App 匹配的 plugin-v0.5.0 Release 中的 dsh-harmony-plugin-0.5.0.tgz，安装后确认 @dsh-harmony/plugin 正常运行并报告版本。
 ```
 
-也可以打开 DSH 的 **插件 → Add plugin**，粘贴同一版本化 tarball 地址。随后打开 DSH Harmony，填写服务地址并选择原生登录或 Passkey。
+也可以打开 DSH 的 **插件 → Add plugin**，粘贴同一版本化 tarball 地址。随后打开 DSH Harmony，填写服务地址并选择原生登录；只有显式构建 `passkey` 并安装已获批 FIDO2 ACL 的产物时，才会显示 Passkey。
 
 [插件安装](docs/PLUGIN-INSTALL.md) · [部署](docs/DEPLOYMENT.md) · [Passkey](docs/OIDC-DEPLOYMENT.md)
 
