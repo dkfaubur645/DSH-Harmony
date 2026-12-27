@@ -210,7 +210,25 @@ The light runs enabled reduced motion. These synthetic UI and interaction
 results do not qualify a live Host, provider cadence, account exchange,
 execution-host attribution, keyboard insets or API 23.
 
+## Mobile layout review · 2026-12-27
+
+[Phone specification](../specs/2026-12-27-mobile-layout.md). API 26 HBN-AL80, portrait, default text, 3.375 px/vp. Mock Release from f767684, SHA-256
+`25F6DCD09AA94E893808973F9B5E88B4A0DA25209CF96899F8DACAA7B33B2B15`.
+Local evidence under `.artifacts/uiux-review/mobile-f767684/`. The 35 paired scenes in raw/ are targeted captures, not a 196-scene suite rerun. Each capture.json records fixture, package hash and label overlap. Additional top/ captures show process steps after scrolling. Run `python scripts/device-ui-phone-layout-assert.py .artifacts/uiux-review/mobile-f767684/raw --density 3.375` for 47 measured checks.
+
+| Surface | Device evidence | Remaining |
+| --- | --- | --- |
+| Conversation, queue, approval, question | Dark/light geometry passed. interaction/approval-question passed approval, choice, hold, remember and submit. model-menu/model-picker passed model/effort, keyboard, outside tap, Back and permission positioning. | Attachment picker, queue mutation, stop/send, permission changes and turn file actions pending. |
+| Process, disclosure and task plan | Process dark/light and disclosure diff dark 44vp passed. task-dock/floating-overlay dark/light passed expansion, scroll and collapse. | Nested toggles, disclosure light and other states pending. |
+| Subagent, lineage | Back target and row height passed both themes. | Open child, send, unavailable and return pending. |
+| Sidebar, more, settings | New session button, more and settings row bounds passed both themes. | Navigation, pin, search and persistence pending. |
+| Browser, preview | Folder and close geometry passed both themes. SVG and HTML header captured. | Search, open, mode, download, close and unsupported fallback pending. |
+| Plugins, automation | Install target and task height passed both themes. | Toggle, install, filters, editing and errors pending. |
+| Launch | Confirm height passed both themes. | Confirmation, reduced motion, login and Back pending. |
+
 ## Remaining device checks
+
+- Mobile layout review remains partial for all surfaces above. Check API 23 opaque fallback, maximum font, narrow/landscape, reduced motion/transparency, real Host and the rest of the Mock matrix on a matching build.
 
 - DSH04-01 through DSH04-11 still require fresh device evidence. DSH04-12 and
   DSH04-14 have the API 26 Mock passes above, but live Host session/index/job

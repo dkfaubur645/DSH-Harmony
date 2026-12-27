@@ -11,6 +11,25 @@ def walk(node):
         yield from walk(child)
 
 
+def process_height(path, density):
+    def find(node):
+        if node["attributes"]["type"] == "Button" and any(
+                a.get("text") == "工作过程" for a in walk(node)):
+            return node["attributes"]["bounds"]
+        for child in node["children"]:
+            match = find(child)
+            if match:
+                return match
+        return None
+
+    for tree in json.loads(path.read_text(encoding="utf-8-sig")):
+        bounds = find(tree)
+        if bounds:
+            _, y, _, bottom = map(int, re.findall(r"-?\d+", bounds))
+            return (bottom - y) / density
+    raise ValueError(f"No process control in {path}")
+
+
 def verify(root, density):
     count = 0
     for theme in ("light", "dark"):
@@ -26,6 +45,11 @@ def verify(root, density):
                 raise ValueError(f"{theme} {label}: expected {expected}vp, got {actual:.2f}vp")
             count += 1
 
+        process = root / f"completed-{theme}-process" / "layout.json"
+        check(process_height(process, density), 44, "process toggle")
+        if theme == "dark":
+            disclosure = root / "disclosure-process-diff-dark-disclosure" / "layout.json"
+            check(process_height(disclosure, density), 44, "disclosure toggle")
         chat = scene("completed")
         left, _, right, _ = chat["conversation-composer"]
         check(left, 16, "composer left")
