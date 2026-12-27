@@ -93,6 +93,8 @@ DSH Harmony 以 ArkUI 构建单一原生工作空间：会话、工作过程、�
 
 ## 开始使用
 
+> **版本要求**　App `0.5.0` 搭配插件 `0.5.1`，仅支持 DeepSeek Harness（DSH）`0.4.0-rc.1`。升级前请先核对 DSH 版本。
+
 ### 1. 安装 App
 
 从 [Releases](https://github.com/stlin256/DSH-Harmony/releases) 下载最新的社区版 HAP（`DSH-Harmony-<版本>-community-arm64.hap`），适用于 HarmonyOS 7 / API 23+ 的 ARM64 手机与平板。

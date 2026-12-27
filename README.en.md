@@ -91,6 +91,8 @@ Login stays flexible:
 
 ## Get started
 
+> **Compatibility**　App `0.5.0` and plugin `0.5.1` support only DeepSeek Harness (DSH) `0.4.0-rc.1`. Check your DSH version before upgrading.
+
 ### 1. Install the app
 
 Download the latest community HAP from [Releases](https://github.com/stlin256/DSH-Harmony/releases) (`DSH-Harmony-<version>-community-arm64.hap`). It targets HarmonyOS 7 / API 23+ on ARM64 phones and tablets.
