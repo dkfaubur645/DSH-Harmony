@@ -189,11 +189,23 @@ Run each row on the current build in light and dark, with reduced motion and nor
 | DSH04-09 | Plan Dock, failed update, next turn, nested tool image, no-op write, history replay | Only committed tasks persist until next turn, image opens, no false added lines | Pending |
 | DSH04-10 | automation-editor, edit title of absolute task and project task, change project or directory, preserve long read-only prompts and check first-edit conflicts | UTC instant including seconds and target survive, project and directory mutually exclusive | Pending |
 | DSH04-11 | Background monitor, widget, seven sessions, answer question, disable a notification type during delivery, tap notification from Settings | Active item retained, resolved jobs suppressed, target conversation visible | Pending |
+| DSH04-12 | Sidebar session-search, input, change query, switch archive scope, load more, restore, retry, clear and close | Local matches remain available, correct snippets and index status, no stale results or silent restore. Check empty, unavailable, stable indexing and failure fixtures; verify continuous pages, retained refresh and archive-set requery in model tests or a live Host. | Pending |
+| DSH04-13 | Browser file-search, submit, toggle hidden, ignored and default-exclusion entries, open directory or preview, Back, retry | Root and execution host retained. Check partial, empty and failure fixtures and keyboard insets. | Pending |
+| DSH04-14 | Conversation menu job-list, job-detail, manual refresh, job disappears, open another job, retry and Back | Correct session, progress and terminal state, no stale selection or stale missing notice. Check job-empty and job-error. | Pending |
 
 ## Remaining device checks
 
-- DSH04-01 through DSH04-11 all require fresh device evidence. No phone was visible via hdc during the migration. Repeat with the current Mock HAP and a separate live DSH 0.4.0-rc.1 Host for authenticated and cross-device behavior.
+- DSH04-01 through DSH04-14 all require fresh device evidence. No phone was visible via hdc during the migration. Repeat with the current Mock HAP and a separate live DSH 0.4.0-rc.1 Host for authenticated and cross-device behavior.
 
+- Community ACL variant and Passkey visibility (2026-12-27): the source
+  contract leaves `ACCESS_FIDO2_ONLINEAUTH` out of `community/default`,
+  `store` and `mock`, while an explicit `passkey` product retains it. Fresh
+  device evidence is still required for ordinary-debug re-signing of the
+  community HAP (no `9568289`), hidden Passkey selector and saved-mode
+  fallback there, authorized-Profile Passkey visibility and real verification,
+  and native-only login on the rebuilt Store HAP. See
+  [`2026-12-27-community-acl-variant-e2e.md`](2026-12-27-community-acl-variant-e2e.md).
+  Static checks and QA are not device evidence.
 
 - Stream/subagent reconstruction: STR-R1-R5 passed on Mock HAP SHA-256
   `48B135A79F64D0E761D071CEADCEEBB836659FD2C8D5C11CEF70A12C0E5B1E2C`
