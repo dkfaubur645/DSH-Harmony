@@ -141,6 +141,9 @@ def main() -> int:
     elif args.find_text:
         find_text = args.find_text
     parsed = json.loads(args.layout.read_text(encoding="utf-8"))
+    if not parsed:
+        print("empty layout: no application window available", file=sys.stderr)
+        return 1
     root = parsed[0] if isinstance(parsed, list) else parsed
     root_bounds = parse_bounds(root["attributes"]["bounds"])
     if args.assert_bottom_safe:
@@ -369,6 +372,7 @@ def main() -> int:
         "checked": checked,
         "background": background,
         "enabled": target.get("attributes", {}).get("enabled", ""),
+        "focused": target.get("attributes", {}).get("focused", ""),
         "clickable": target.get("attributes", {}).get("clickable", ""),
     }))
     return 0

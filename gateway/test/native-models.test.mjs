@@ -58,6 +58,30 @@ test('automation form explains invalid fields and ignores hidden timing controls
   assert.equal(issue(draft), '');
 });
 
+test('plugin installation sends only explicitly reviewed builds and never reuses them for a new spec', async () => {
+  const models = load('NativeAdminModels', {});
+  const { NativeAdminClient } = load('NativeAdminClient', { './NativeAdminModels': models });
+  const calls = [];
+  const pending = ['mock-renderer', 'mock-parser'];
+  const admin = new NativeAdminClient({ operation: async body => {
+    const request = JSON.parse(body);
+    calls.push([request.operation, request.spec, request.approvedBuilds]);
+    return JSON.stringify(request.approvedBuilds.length
+      ? { application: 'restart-required', pendingBuilds: [] }
+      : { application: 'failed', pendingBuilds: pending });
+  } });
+  const inspected = await admin.install('example');
+  assert.deepEqual([...inspected.pendingBuilds], pending);
+  const approved = await admin.install('example', inspected.pendingBuilds);
+  assert.equal(approved.application, 'restart-required');
+  await admin.install('different');
+  assert.deepEqual(calls, [
+    ['pluginInstall', 'example', []],
+    ['pluginInstall', 'example', pending],
+    ['pluginInstall', 'different', []],
+  ]);
+});
+
 test('DSH 0.4 automation edits preserve workspace, UTC instant and exact interval until explicitly changed', async () => {
   const models = load('NativeAdminModels', {});
   const { NativeAdminClient } = load('NativeAdminClient', { './NativeAdminModels': models });

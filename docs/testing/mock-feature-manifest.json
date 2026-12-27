@@ -524,13 +524,15 @@
       ],
       "drivers": [
         "device-ui-mock-suite.ps1",
-        "device-ui-workspace-scope-e2e.ps1"
+        "device-ui-workspace-scope-e2e.ps1",
+        "device-ui-navigation-e2e.ps1"
       ],
       "e2eIds": [
         "WSA-01",
         "WSA-02",
         "WSA-03",
-        "WSA-04"
+        "WSA-04",
+        "NAV-POLISH-04"
       ],
       "requiresInteraction": true
     },
@@ -705,18 +707,21 @@
         "plugins-error",
         "plugins-detail",
         "plugins-restart",
-        "plugins-install-failed"
+        "plugins-install-failed",
+        "plugins-install-approval"
       ],
       "drivers": [
         "device-ui-mobile-flows-e2e.ps1",
         "device-ui-mock-suite.ps1",
-        "device-ui-plugin-toggle-e2e.ps1"
+        "device-ui-plugin-toggle-e2e.ps1",
+        "device-ui-navigation-e2e.ps1"
       ],
       "e2eIds": [
         "MF-24",
         "PLUG-01",
         "PLUG-02",
-        "PLUG-03"
+        "PLUG-03",
+        "NAV-POLISH-05"
       ]
     },
     {
@@ -1145,7 +1150,10 @@
         "device-ui-session-search-e2e.ps1"
       ],
       "e2eIds": [
-        "DSH04-12"
+        "DSH04-12",
+        "NAV-POLISH-01",
+        "NAV-POLISH-02",
+        "NAV-POLISH-03"
       ],
       "requiresInteraction": true
     },

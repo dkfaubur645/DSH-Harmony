@@ -221,3 +221,25 @@ test('an older notification cannot displace a later notification or a manual sel
     assert.deepEqual(selected, ['B'], scenario);
   }
 });
+
+test('workspace search releases the keyboard once on Back or drawer dismissal', () => {
+  for (const exit of ['back', 'drawer']) {
+    const events = [];
+    const workspace = component('components/NativeWorkspace', [
+      'focusSessionSearch', 'closeSessionSearch', 'setDrawerState', 'backToSessions'
+    ], {});
+    Object.assign(workspace, {
+      showSessions: true, searchOpen: true, query: '文件', mobileDrawerWidth: () => 320,
+      searchEditor: { stopEditing: () => events.push('blur') },
+      getUIContext: () => ({ getFocusController: () => ({ requestFocus: id => events.push(id) }) })
+    });
+    workspace.focusSessionSearch();
+    if (exit === 'back') workspace.backToSessions();
+    else workspace.setDrawerState(false);
+    assert.equal(workspace.showSessions, exit === 'back');
+    assert.equal(workspace.query, '');
+    assert.equal(workspace.searchOpen, false);
+    workspace.closeSessionSearch();
+    assert.deepEqual(events, ['session-search-query', 'blur']);
+  }
+});

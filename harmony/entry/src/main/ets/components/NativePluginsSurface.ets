@@ -30,6 +30,8 @@ export struct NativePluginsSurface {
   @StorageLink('nativeDark') private dark: boolean = false;
   @StorageLink('nativeSafeTop') private safeTop: number = 0;
   @StorageLink('nativeSafeBottom') private safeBottom: number = 0;
+  @StorageLink('nativeSafeLeft') private safeLeft: number = 0;
+  @StorageLink('nativeSafeRight') private safeRight: number = 0;
   @StorageLink('nativeAdminBackRevision') @Watch('backRequested') private adminBackRevision: number = 0;
   @State private page: string = 'root';
   @State private navigationDirection: number = 1;
@@ -130,9 +132,15 @@ export struct NativePluginsSurface {
     this.showcaseOpened = true;
     const state = AppStorage.get<string>('storeShowcaseState') || '';
     if (state !== 'plugins-detail' && state !== 'plugins-restart' &&
-      state !== 'plugins-install-failed' && !state.startsWith('plugins-update-')) return;
+      state !== 'plugins-install-failed' && state !== 'plugins-install-approval' &&
+      !state.startsWith('plugins-update-')) return;
     setTimeout((): void => {
       if (!this.mounted) return;
+      if (state === 'plugins-install-approval' && this.client instanceof StoreShowcaseClient) {
+        this.openInstall('@dsh/markdown-check');
+        this.inspectInstall();
+        return;
+      }
       if (state === 'plugins-install-failed') {
         this.openInstall();
         this.installSpec = 'dsh-plugin-with-missing-build';
@@ -310,7 +318,10 @@ export struct NativePluginsSurface {
         '安装失败' : '已安装';
       this.noticeVisible = true;
       if (value.application === 'failed' || value.application === 'cancelled') {
-        this.actionError = nativePluginErrorText(value.errorCode || value.application);
+        // Pending builds have an explicit review action below the package details.
+        if (!value.pendingBuilds.length) {
+          this.actionError = nativePluginErrorText(value.errorCode || value.application);
+        }
       } else {
         this.setPage('root', -1);
         await this.refresh(true);
@@ -404,7 +415,7 @@ export struct NativePluginsSurface {
     Row({ space: 4 }) {
       NativeIconButton({ glyph: 'chevron-left-outline', label: '返回', tone: 'primary',
         glyphSize: NativeDesign.glyphControlEmphasis, onPressed: (): void => { this.back(); } })
-      Text(title).fontSize(NativeDesign.fontHeaderTitle).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
+      Text(title).id('plugin-page-title').fontSize(NativeDesign.fontHeaderTitle).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.primaryText())
       if (this.refreshing) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(this.accent())
       if (actionLabel) {
@@ -636,7 +647,7 @@ export struct NativePluginsSurface {
           .padding({ right: NativeDesign.pageInset })
           .scrollBar(BarState.Auto).cachedCount(10)
       }
-    }.padding({ left: NativeDesign.pageInset, right: NativeDesign.pageInset,
+    }.padding({ left: NativeDesign.pageInset + this.safeLeft, right: NativeDesign.pageInset + this.safeRight,
       top: this.safeTop + 4, bottom: this.safeBottom + 8 })
       .width('100%').height('100%').backgroundColor(this.baseSurface())
       .transition(NativeMotion.navigationTransition(this.navigationDirection))
@@ -803,7 +814,7 @@ export struct NativePluginsSurface {
       }.layoutWeight(1).width('calc(100% + ' + NativeDesign.pageInset + 'vp)')
         .padding({ right: NativeDesign.pageInset })
         .align(Alignment.Top).scrollBar(BarState.Auto)
-    }.padding({ left: NativeDesign.pageInset, right: NativeDesign.pageInset,
+    }.padding({ left: NativeDesign.pageInset + this.safeLeft, right: NativeDesign.pageInset + this.safeRight,
       top: this.safeTop + 4, bottom: this.safeBottom + 8 })
       .width('100%').height('100%').backgroundColor(this.baseSurface())
       .transition(NativeMotion.navigationTransition(this.navigationDirection))
@@ -813,63 +824,74 @@ export struct NativePluginsSurface {
   private installPage() {
     Column({ space: 10 }) {
       this.pageHeader('添加插件')
-      this.errorNotice()
-      Text('包名').fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium).width('100%').fontColor(this.secondaryText())
-      TextInput({ text: this.installSpec, placeholder: '包名、Git 地址或本地路径' })
-        .id('plugin-install-spec').enabled(!this.inspecting && !this.installing)
-        .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-        .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-        .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-        .onChange((value: string): void => {
-          this.installSpec = value;
-          this.inspection = null;
-          // A previous package's build approval must never survive an edit:
-          // its 批准并重试 would pre-approve builds the user never saw.
-          this.notice = new NativePluginChange();
-          this.noticeVisible = false;
-        })
-      Row({ space: 8 }) {
-        Button({ type: ButtonType.Normal }) {
-          NativeActionLabel({ label: this.inspecting ? '检查中…' : '检查安装源',
-            tone: this.inspection?.status === 'accepted' ? 'secondary' : 'primary' })
-        }.id('plugin-install-inspect').height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
-          .enabled(!this.inspecting && !this.installing && !!this.installSpec.trim())
-          .onClick((): void => { this.inspectInstall(); })
-        if (this.inspection?.status === 'accepted') {
-          Button({ type: ButtonType.Normal }) {
-            NativeActionLabel({ label: this.installing ? '安装中…' : '安装', tone: 'primary' })
-          }.id('plugin-install-confirm').height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
-            .enabled(!this.installing && !this.inspecting).onClick((): void => { this.install(); })
-        }
-      }.width('100%').justifyContent(FlexAlign.End)
-      if (this.inspection?.status === 'accepted') {
-        Column({ space: 5 }) {
-          Text(this.inspection.name || '待确认插件').fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium)
-            .fontColor(this.primaryText())
-          Text((this.inspection.version ? 'v' + this.inspection.version + ' · ' : '') +
-            (this.inspection.kind || 'package')).fontSize(NativeDesign.fontCaption).fontColor(this.secondaryText())
-          if (this.inspection.description) {
-            Text(this.inspection.description).fontSize(NativeDesign.fontSection).lineHeight(18)
-              .fontColor(this.secondaryText())
+      Scroll() {
+        Column({ space: 10 }) {
+          this.errorNotice()
+          Text('包名').fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium).width('100%').fontColor(this.secondaryText())
+          TextInput({ text: this.installSpec, placeholder: '包名、Git 地址或本地路径' })
+            .id('plugin-install-spec').enabled(!this.inspecting && !this.installing)
+            .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
+            .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
+            .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
+            .onChange((value: string): void => {
+              this.installSpec = value;
+              this.actionError = '';
+              this.inspection = null;
+              // A previous package's build approval must never survive an edit:
+              // its 批准并重试 would pre-approve builds the user never saw.
+              this.notice = new NativePluginChange();
+              this.noticeVisible = false;
+            })
+          Row({ space: 8 }) {
+            Button({ type: ButtonType.Normal }) {
+              NativeActionLabel({ label: this.inspecting ? '检查中…' : '检查安装源',
+                tone: this.inspection?.status === 'accepted' ? 'secondary' : 'primary' })
+            }.id('plugin-install-inspect').height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+              .enabled(!this.inspecting && !this.installing && !!this.installSpec.trim())
+              .onClick((): void => { this.inspectInstall(); })
+            if (this.notice.pendingBuilds.length) {
+              Text(String(this.notice.pendingBuilds.length) + ' 项构建请求待确认')
+                .fontSize(NativeDesign.fontSection).fontColor(NativeDesign.warning(this.dark))
+                .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1).textAlign(TextAlign.End)
+            } else if (this.inspection?.status === 'accepted') {
+              Button({ type: ButtonType.Normal }) {
+                NativeActionLabel({ label: this.installing ? '安装中…' : '安装', tone: 'primary' })
+              }.id('plugin-install-confirm').height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+                .enabled(!this.installing && !this.inspecting).onClick((): void => { this.install(); })
+            }
+          }.width('100%').justifyContent(FlexAlign.End)
+          if (this.inspection?.status === 'accepted') {
+            Column({ space: 5 }) {
+              Text(this.inspection.name || '待确认插件').fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium)
+                .fontColor(this.primaryText())
+              Text((this.inspection.version ? 'v' + this.inspection.version + ' · ' : '') +
+                (this.inspection.kind || 'package')).fontSize(NativeDesign.fontCaption).fontColor(this.secondaryText())
+              if (this.inspection.description) {
+                Text(this.inspection.description).fontSize(NativeDesign.fontSection).lineHeight(18)
+                  .fontColor(this.secondaryText())
+              }
+            }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
+              .borderRadius(NativeDesign.radiusGroup).backgroundColor(this.fieldSurface())
           }
-        }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
-          .borderRadius(NativeDesign.radiusGroup).backgroundColor(this.fieldSurface())
-      }
-      if (this.notice.pendingBuilds.length) {
-        Column({ space: 8 }) {
-          Text('需要允许构建脚本').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium).fontColor(this.primaryText())
-          Text(this.notice.pendingBuilds.join('、')).fontSize(NativeDesign.fontCaption).fontColor(this.secondaryText())
-          Button('批准并重试', { type: ButtonType.Normal }).width('100%')
-            .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
-            .backgroundColor(NativeDesign.warningSurface(this.dark))
-            .fontColor(NativeDesign.warning(this.dark))
-            .onClick((): void => { this.install(this.notice.pendingBuilds); })
-        }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
-          .borderRadius(NativeDesign.radiusGroup)
-          .border({ width: 0.5, color: NativeDesign.warning(this.dark) })
-      }
-      Blank()
-    }.padding({ left: NativeDesign.pageInset, right: NativeDesign.pageInset,
+          if (this.notice.pendingBuilds.length) {
+            Column({ space: 8 }) {
+              Text('需要允许构建脚本').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium).fontColor(this.primaryText())
+              Text(this.notice.pendingBuilds.join('\n')).fontSize(NativeDesign.fontSection).lineHeight(18)
+                .width('100%').fontColor(this.secondaryText())
+              Button('批准并重试', { type: ButtonType.Normal }).id('plugin-install-approve').width('100%')
+                .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
+                .backgroundColor(NativeDesign.warningSurface(this.dark))
+                .fontColor(NativeDesign.warning(this.dark))
+                .enabled(!this.installing && !this.inspecting)
+                .onClick((): void => { this.install(this.notice.pendingBuilds); })
+            }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
+              .borderRadius(NativeDesign.radiusGroup)
+              .border({ width: 0.5, color: NativeDesign.warning(this.dark) })
+          }
+        }.width('100%').alignItems(HorizontalAlign.Start).padding({ bottom: 16 })
+      }.id('plugin-install-scroll').layoutWeight(1).width('calc(100% + ' + NativeDesign.pageInset + 'vp)')
+        .padding({ right: NativeDesign.pageInset }).align(Alignment.Top).scrollBar(BarState.Auto)
+    }.padding({ left: NativeDesign.pageInset + this.safeLeft, right: NativeDesign.pageInset + this.safeRight,
       top: this.safeTop + 4, bottom: this.safeBottom + 8 })
       .width('100%').height('100%').backgroundColor(this.baseSurface())
       .transition(NativeMotion.navigationTransition(this.navigationDirection))

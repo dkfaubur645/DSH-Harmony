@@ -2342,6 +2342,21 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     }
     if (operation === 'pluginInstall') {
       const spec = typeof value.spec === 'string' ? value.spec : '';
+      if (this.fixtureState === 'plugins-install-approval' && spec === '@dsh/markdown-check') {
+        // Enough synthetic packages to put the retry control below the first viewport.
+        const pending: string[] = [];
+        for (let i = 1; i <= 48; i++) pending.push('@dsh/markdown-check-extension-' + i);
+        const approved = Array.isArray(value.approvedBuilds) ? value.approvedBuilds as string[] : [];
+        if (!pending.every((name: string): boolean => approved.includes(name))) {
+          const change = new NativePluginChange();
+          change.application = 'failed';
+          change.stage = 'install';
+          change.target = spec;
+          change.pendingBuilds = pending;
+          change.errorCode = 'build-approval-required';
+          return JSON.stringify(change);
+        }
+      }
       if (this.fixtureState === 'plugins-install-failed') {
         return `{
           "changed": false, "application": "failed", "stage": "install",

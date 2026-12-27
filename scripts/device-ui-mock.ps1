@@ -97,6 +97,7 @@
     'plugins-detail',
     'plugins-restart',
     'plugins-install-failed',
+    'plugins-install-approval',
     'automation-list',
     'automation-empty',
     'automation-detail',
@@ -261,6 +262,11 @@ function Get-FixtureReadyCriteria {
   )
 
   switch ($Screen) {
+    'plugins' {
+      if ($State -eq 'plugins-install-approval') {
+        return @([pscustomobject]@{ kind = 'id'; value = 'plugin-install-confirm' })
+      }
+    }
     'sidebar' {
       switch ($State) {
         'session-search' {

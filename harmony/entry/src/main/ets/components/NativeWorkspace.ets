@@ -158,6 +158,8 @@ export struct NativeWorkspace {
   @Link @Watch('openRequested') requestedSession: string;
   @StorageLink('nativeSafeTop') private safeTop: number = 0;
   @StorageLink('nativeSafeBottom') private safeBottom: number = 0;
+  @StorageLink('nativeSafeLeft') private safeLeft: number = 0;
+  @StorageLink('nativeSafeRight') private safeRight: number = 0;
   @StorageLink('nativeImeVisible') private imeVisible: boolean = false;
   @State @Watch('sessionsChanged') private sessions: NativeSession[] = [];
   @State private continued: NativeFrame[] = [];
@@ -276,6 +278,7 @@ export struct NativeWorkspace {
   private officialTurnChangeActive: number = 0;
   private officialTurnChangeGeneration: number = 0;
   private sessionSource: NativeListSource<NativeWorkspaceRow> = new NativeListSource<NativeWorkspaceRow>();
+  private searchEditor: TextInputController = new TextInputController();
   private source: NativeListSource<NativeMessage> = new NativeListSource<NativeMessage>();
   private scroller: Scroller = new Scroller();
   private model: NativeSessionModel = new NativeSessionModel();
@@ -1377,8 +1380,12 @@ export struct NativeWorkspace {
   }
   private closeSessionSearch(): void {
     if (!this.searchOpen) return;
+    this.searchEditor.stopEditing();
     this.searchOpen = false;
     this.query = '';
+  }
+  private focusSessionSearch(): void {
+    this.getUIContext().getFocusController().requestFocus('session-search-query');
   }
   private async restoreSearchSession(id: string): Promise<void> {
     if (!this.workspaces.archivedSessionIds.includes(id)) throw new Error('归档状态已更改');
@@ -3667,9 +3674,9 @@ export struct NativeWorkspace {
           glyphSize: NativeDesign.glyphControl,
           onPressed: (): void => {
             this.moreOpen = false;
-            if (this.searchOpen) this.query = '';
             NativeMotion.animate(this.getUIContext(), 'micro', (): void => {
-              this.searchOpen = !this.searchOpen;
+              if (this.searchOpen) this.closeSessionSearch();
+              else this.searchOpen = true;
             });
           }
         })
@@ -3749,30 +3756,52 @@ export struct NativeWorkspace {
         }
       }.width('100%')
       } else {
-        TextInput({ text: this.query, placeholder: '搜索工作区和会话' })
-          .id('session-search-query').maxLength(500)
-          .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCompact)
-          .borderRadius(NativeDesign.radiusControl)
-          .placeholderColor(this.tertiaryText())
-          .backgroundColor(this.fieldSurface()).fontColor(this.primaryText())
-          .onChange((value: string) => { this.query = nativeSearchQuery(value); })
+        Row() {
+          TextInput({ text: this.query, placeholder: '搜索工作区和会话', controller: this.searchEditor })
+            .id('session-search-query').maxLength(500).layoutWeight(1)
+            .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCompact)
+            .backgroundColor(Color.Transparent).placeholderColor(this.tertiaryText())
+            .fontColor(this.primaryText()).enterKeyType(EnterKeyType.Search)
+            .onChange((value: string) => { this.query = nativeSearchQuery(value); })
+            .onAppear((): void => { this.focusSessionSearch(); })
+          if (this.query) {
+            NativeIconButton({ glyph: 'close-outline', label: '清除搜索', controlId: 'session-search-clear',
+              onPressed: (): void => {
+                this.query = '';
+                this.focusSessionSearch();
+              } })
+          }
+        }.width('100%').constraintSize({ minHeight: NativeDesign.hitTarget })
+          .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
           .transition(NativeMotion.rowTransition())
       }
-      if (this.searchOpen && this.query.trim() && (this.wide || this.showSessions || this.drawerFollowing)) {
-        NativeSessionSearchPane({
-          client: this.client,
-          query: this.query,
-          sessions: this.sessions,
-          snapshot: this.workspaces,
-          onSelect: (id: string): void => {
-            if (!this.mounted || !this.searchOpen || this.workspaces.archivedSessionIds.includes(id)) return;
-            if (this.sessions.some((item: NativeSession) => item.id === id && nativeRootSession(item))) {
-              this.closeSessionSearch();
-              this.select(id);
-            }
-          },
-          restore: async (id: string): Promise<void> => { await this.restoreSearchSession(id); }
-        })
+      if (this.searchOpen) {
+        if (this.query.trim() && (this.wide || this.showSessions || this.drawerFollowing)) {
+          NativeSessionSearchPane({
+            client: this.client,
+            query: this.query,
+            sessions: this.sessions,
+            snapshot: this.workspaces,
+            onSelect: (id: string): void => {
+              if (!this.mounted || !this.searchOpen || this.workspaces.archivedSessionIds.includes(id)) return;
+              if (this.sessions.some((item: NativeSession) => item.id === id && nativeRootSession(item))) {
+                this.closeSessionSearch();
+                this.select(id);
+              }
+            },
+            restore: async (id: string): Promise<void> => { await this.restoreSearchSession(id); }
+          })
+        } else {
+          Column({ space: 8 }) {
+            DSHIcon({ glyph: 'search-outline', glyphSize: NativeDesign.glyphControlEmphasis,
+              color: this.tertiaryText() })
+            Text('搜索工作区和会话').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium)
+              .fontColor(this.secondaryText())
+            Text('输入标题、内容或工作区名称').fontSize(NativeDesign.fontCaption)
+              .fontColor(this.tertiaryText())
+          }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
+            .padding({ bottom: '8%' }).id('session-search-hint')
+        }
       } else {
       Row() {
         Text('工作区').fontSize(NativeDesign.fontSection).fontWeight(FontWeight.Medium).fontColor(this.secondaryText())
@@ -3811,7 +3840,8 @@ export struct NativeWorkspace {
               entry.attention === 'failed' ? '，未完成' : entry.attention === 'completed' ? '，已完成' :
                 entry.session.running ? '，运行中' : ''))
         }, (entry: NativeWorkspaceRow) => entry.key)
-      }.layoutWeight(1).width('100%').margin({ right: -8 }).cachedCount(8).scrollBar(BarState.Auto)
+      }.id('sidebar-session-list').layoutWeight(1).width('100%').margin({ right: -8 })
+        .cachedCount(8).scrollBar(BarState.Auto)
       if (this.workspaceError) {
         Row() {
           Text(this.workspaceError).fontSize(NativeDesign.fontSection).layoutWeight(1).fontColor(this.dangerText())
@@ -3827,7 +3857,6 @@ export struct NativeWorkspace {
       }
       if (this.loading) { Text('正在连接…').fontSize(NativeDesign.fontCompact).fontColor(this.secondaryText()) }
       if (!this.loading && !this.visibleSessionCount) { Text('新建会话，开始你的任务').fontSize(NativeDesign.fontCompact).fontColor(this.secondaryText()) }
-      }
       Divider().strokeWidth(0.5).color(this.dividerColor())
       Button({ type: ButtonType.Normal }) {
         Row({ space: 10 }) {
@@ -3840,7 +3869,8 @@ export struct NativeWorkspace {
         .accessibilityText('应用设置').onClick(() => {
           this.onSettings();
         })
-    }.padding({ left: NativeDesign.drawerInset, right: NativeDesign.drawerInset,
+      }
+    }.padding({ left: NativeDesign.drawerInset + this.safeLeft, right: NativeDesign.drawerInset,
       top: this.safeTop + (inMobileDrawer ? 6 : 8),
       bottom: this.safeBottom + 8 }).height('100%').width('100%')
       .backgroundColor(this.baseSurface())
@@ -4714,6 +4744,8 @@ export struct NativeWorkspace {
             .enabled(!this.loading).onClick(() => { this.createSession(); })
         }.width('100%').alignItems(HorizontalAlign.Start)
       }.layoutWeight(1).width('100%').align(Alignment.Top)
-    }.padding(12).width('100%').height('100%').foregroundColor(this.primaryText())
+    }.padding({ left: NativeDesign.pageInset + this.safeLeft, right: NativeDesign.pageInset + this.safeRight,
+      top: this.safeTop + 4, bottom: this.safeBottom + 8 })
+      .width('100%').height('100%').foregroundColor(this.primaryText())
   }
 }

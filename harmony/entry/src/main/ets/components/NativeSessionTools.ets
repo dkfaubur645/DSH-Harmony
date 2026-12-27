@@ -22,6 +22,10 @@ export struct NativeSessionTools {
   onRename: (title: string) => void = (): void => {};
   @StorageLink('nativeSessionToolsPage') private page: string = 'modelsRoot';
   @StorageLink('nativeDark') private dark: boolean = false;
+  @StorageLink('nativeSafeTop') private safeTop: number = 0;
+  @StorageLink('nativeSafeBottom') private safeBottom: number = 0;
+  @StorageLink('nativeSafeLeft') private safeLeft: number = 0;
+  @StorageLink('nativeSafeRight') private safeRight: number = 0;
   @State private title: string = '';
   @State private directory: NativeModelDirectoryState = new NativeModelDirectoryState();
   @State private queue: QueueItem[] = [];
@@ -135,14 +139,17 @@ export struct NativeSessionTools {
       Row({ space: 6 }) {
         NativeIconButton({ glyph: 'chevron-left-outline', label: '返回', tone: 'primary',
           controlEnabled: !this.busy, onPressed: (): void => { this.back(); } })
-        Text(this.heading()).fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium).layoutWeight(1)
+        Text(this.heading()).id('session-tools-title').fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium).layoutWeight(1)
         if (this.busy) { LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline) }
       }.width('100%')
       Scroll() {
         Column({ space: 4 }) {
           if (this.page === 'rename') {
-            TextInput({ text: this.title, placeholder: '会话名称' }).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontBody).enabled(!this.busy).onChange((value: string) => { this.title = value; })
-            Button('保存', { type: ButtonType.Normal }).width('100%').height(NativeDesign.hitTarget)
+            TextInput({ text: this.title, placeholder: '会话名称' }).id('session-rename-input')
+              .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontBody).enabled(!this.busy)
+              .onChange((value: string) => { this.title = value; })
+            Button('保存', { type: ButtonType.Normal }).id('session-rename-save')
+              .width('100%').height(NativeDesign.hitTarget)
               .borderRadius(NativeDesign.radiusRow)
               .backgroundColor(NativeDesign.textPrimary(this.dark)).fontColor(NativeDesign.textInverse(this.dark))
               .enabled(!this.busy && this.title.trim().length > 0).onClick(() => { this.saveName(); })
@@ -200,7 +207,9 @@ export struct NativeSessionTools {
           this.textAction('重试', !this.busy, (): void => { this.refresh(); })
         }.width('100%')
       }
-    }.padding(12).width('100%').height('100%').backgroundColor(NativeDesign.base(this.dark))
+    }.padding({ left: NativeDesign.pageInset + this.safeLeft, right: NativeDesign.pageInset + this.safeRight,
+      top: this.safeTop + 4, bottom: this.safeBottom + 8 })
+      .width('100%').height('100%').backgroundColor(NativeDesign.base(this.dark))
       .foregroundColor(NativeDesign.textPrimary(this.dark))
   }
 }

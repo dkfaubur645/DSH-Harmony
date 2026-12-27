@@ -77,7 +77,7 @@ test('major native pages share the documented content edge', () => {
   assert.match(settings, /private pageHeader\([\s\S]{0,160}controlId: 'settings-back'/);
 
   const workspace = readComponent('NativeWorkspace.ets');
-  assert.match(workspace, /left: NativeDesign\.drawerInset, right: NativeDesign\.drawerInset/);
+  assert.match(workspace, /left: NativeDesign\.drawerInset \+ this\.safeLeft, right: NativeDesign\.drawerInset/);
 
   const launch = readComponent('NativeLaunchSurface.ets');
   assert.match(launch, /private accountTop\(\): number \{[\s\S]{0,160}this\.logoSize\(\) \+ NativeDesign\.spaceXXL/);

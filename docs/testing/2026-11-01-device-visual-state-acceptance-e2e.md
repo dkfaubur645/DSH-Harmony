@@ -261,7 +261,22 @@ review workspace. This is deterministic Mock evidence. Live Host transitions,
 restart restoration and account switching on the production Passkey build
 remain unverified there.
 
+## Navigation and keyboard · 2026-12-27
+
+[Interaction evidence](2026-12-27-navigation-surface-polish-e2e.md) · HBN-AL80, API 26, portrait, default font.
+Mock Release SHA-256 `C66722FD1F6D8535EE67FBB777D81BBAC54E39B2B9EF85A8CB0535D2F3827F26`.
+
+| ID | Scope | Evidence and result |
+| --- | --- | --- |
+| NAV-POLISH-01 | Focus and empty query | Passed dark and light, reduced motion on light. No settings or workspace list while searching |
+| NAV-POLISH-02 | Results and clear | Passed both themes, all 10 search scenes including archive restore, error retry and query clear |
+| NAV-POLISH-03 | Close search | Passed both themes. Keyboard dismisses and settings returns to its original bounds |
+| NAV-POLISH-04 | Session tools and workspace picker | Rename with IME, safe controls, Back and picker passed both themes. Create and switch passed dark across two list viewports |
+| NAV-POLISH-05 | Plugin install review | Passed dark and light. Fixed header, 48 mock build requests, scroll, fully visible retry and return to list |
+
 ## Remaining device checks
+
+- NAV-POLISH-01 through 05 still need landscape, large text, API 23 opaque fallback and live Host evidence. Queue editing and model selection share the changed shell and need dedicated runs. The legacy new-session form is unreachable from the current picker.
 
 - UX-01 through UX-06 need maximum font, narrow/landscape, reduced motion/transparency and API 23 opaque fallback coverage. Real Host timings, reconnect and multi-client conflict handling are pending. The original 196 cases have not all been rerun on this HAP.
 

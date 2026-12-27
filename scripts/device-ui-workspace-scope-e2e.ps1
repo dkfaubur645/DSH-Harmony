@@ -64,15 +64,28 @@ function Dump-Layout {
   param([string]$Name)
   $remote = "/data/local/tmp/dsh-workspace-$Name.json"
   $local = Join-Path $captureDir "$Name.json"
-  & $hdc -t $Device shell "uitest dumpLayout -p $remote -i -b $bundle" | Out-Null
-  if ($LASTEXITCODE -ne 0) {
-    throw "Layout dump failed: $Name"
+  $deadline = (Get-Date).AddSeconds(8)
+  $lastLength = 0
+  while ((Get-Date) -lt $deadline) {
+    & $hdc -t $Device shell "uitest dumpLayout -p $remote -i -b $bundle" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Layout dump failed: $Name" }
+    Start-Sleep -Milliseconds 200
+    & $hdc -t $Device file recv $remote $local | Out-Null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $local)) {
+      throw "Layout receive failed: $Name"
+    }
+    $lastLength = (Get-Item -LiteralPath $local).Length
+    if ($lastLength -gt 3) {
+      try {
+        $tree = Get-Content -LiteralPath $local -Raw -Encoding utf8 | ConvertFrom-Json
+        if (@($tree)[0].attributes.bundleName -eq $bundle -and @($tree)[0].children.Count -gt 0) {
+          return $local
+        }
+      } catch { }
+    }
+    Start-Sleep -Milliseconds 350
   }
-  & $hdc -t $Device file recv $remote $local | Out-Null
-  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $local)) {
-    throw "Layout receive failed: $Name"
-  }
-  return $local
+  throw "No app window for $Name after waiting 8s (last layout bytes: $lastLength)"
 }
 
 function Capture-Screen {
@@ -160,13 +173,32 @@ function Wait-Query-ById {
   throw "Timed out waiting for layout id '$Id': $lastError"
 }
 
+function Assert-AllWorkspaces([string]$Name) {
+  # The screenshot driver leaves the virtual list at its end. Inspect both
+  # ends of this same drawer without relying on off-screen LazyForEach rows.
+  $null = Wait-Query-ById $Name 'sidebar-all-workspaces' 'text'
+  $layout = Join-Path $captureDir "$Name.json"
+  $list = Query-Node-ById $layout 'sidebar-session-list' 'text'
+  $bounds = @([regex]::Matches($list.bounds, '-?\d+') | ForEach-Object { [int]$_.Value })
+  $dy = [int](($bounds[3] - $bounds[1]) * 0.36)
+  foreach ($edge in 'top','bottom') {
+    $from = $list.y - $dy
+    $to = $list.y + $dy
+    & $hdc -t $Device shell "uitest uiInput swipe $($list.x) $from $($list.x) $to 1100" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Cannot scroll workspace list to $edge" }
+    Start-Sleep -Milliseconds 900
+    $group = if ($edge -eq 'top') { 'workspace-mobile' } else { 'workspace-gateway' }
+    $null = Wait-Query-ById "$Name-$edge" "sidebar-workspace-$group" 'text'
+    $layout = Join-Path $captureDir "$Name-$edge.json"
+    Capture-Screen "$Name-$edge"
+    $dy = -$dy
+  }
+  return $layout
+}
+
 Launch-Fixture
-$initial = Dump-Layout 'initial'
-$null = Query-Node-ById $initial 'sidebar-all-workspaces' 'text' 1
-$null = Query-Node-ById $initial 'sidebar-workspace-workspace-mobile' 'text' 1
-$null = Query-Node-ById $initial 'sidebar-workspace-workspace-gateway' 'text' 1
+$initial = Assert-AllWorkspaces 'initial'
 $newSession = Query-Node-ById $initial 'sidebar-new-session'
-Capture-Screen 'sidebar-all-workspaces'
 Invoke-Click $newSession
 
 $picker = Dump-Layout 'create-picker'
@@ -177,23 +209,17 @@ $gateway = Query-Node-ById $picker 'workspace-picker-workspace-gateway'
 Capture-Screen 'create-picker'
 Invoke-Click $gateway
 
+$null = Wait-Query-ById 'after-create-sidebar' 'sidebar-new-session' 'text' 0
 $sidebar = Wait-Query-ById 'after-create-sidebar' 'workspace-sidebar'
 Invoke-Click $sidebar
-$afterCreate = Dump-Layout 'after-create'
-$null = Query-Node-ById $afterCreate 'sidebar-all-workspaces' 'text' 1
-$null = Query-Node-ById $afterCreate 'sidebar-workspace-workspace-mobile' 'text' 1
-$null = Query-Node-ById $afterCreate 'sidebar-workspace-workspace-gateway' 'text' 1
+$afterCreate = Assert-AllWorkspaces 'after-create'
 
 $manager = Query-Node-ById $afterCreate 'sidebar-workspace-manager'
 Invoke-Click $manager
 $managePicker = Dump-Layout 'manage-picker'
 $mobile = Query-Node-ById $managePicker 'workspace-picker-workspace-mobile'
 Invoke-Click $mobile
-$afterSwitch = Dump-Layout 'after-workspace-switch'
-$null = Query-Node-ById $afterSwitch 'sidebar-all-workspaces' 'text' 1
-$null = Query-Node-ById $afterSwitch 'sidebar-workspace-workspace-mobile' 'text' 1
-$null = Query-Node-ById $afterSwitch 'sidebar-workspace-workspace-gateway' 'text' 1
-Capture-Screen 'after-workspace-switch'
+$afterSwitch = Assert-AllWorkspaces 'after-workspace-switch'
 
 $processId = ((& $hdc -t $Device shell "pidof $bundle") -join ' ').Trim()
 if (-not $processId) {

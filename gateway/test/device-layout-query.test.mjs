@@ -47,6 +47,21 @@ function query(layout, text) {
   });
 }
 
+test('empty transition frame fails cleanly instead of confirming a missing control', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'layout-transition-'));
+  try {
+    const layout = join(dir, 'empty.json');
+    writeFileSync(layout, '[]');
+    const result = spawnSync(python, [queryScript, layout, '--find-id', 'workspace-settings',
+      '--expect-count', '0'], { encoding: 'utf8', windowsHide: true });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /empty layout/);
+    assert.doesNotMatch(result.stderr, /Traceback/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function queryRightmostBelow(layout, x, y) {
   return spawnSync(python, [
     queryScript,

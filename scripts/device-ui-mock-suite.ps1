@@ -188,6 +188,8 @@ $scenarios = @(
   [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-detail'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-restart'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-install-failed'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-install-approval'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'plugins'; State = 'plugins-install-approval'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'automation'; State = 'automation-list'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'automation'; State = 'automation-list'; Theme = 'dark' },
   [pscustomobject]@{ Screen = 'automation'; State = 'automation-empty'; Theme = 'dark' },
@@ -340,6 +342,7 @@ function Get-ExpectedMarker {
     'plugins/plugins-detail' { return '包名' }
     'plugins/plugins-restart' { return '重启后生效 · 重启 DSH 后生效' }
     'plugins/plugins-install-failed' { return '无法读取插件包' }
+    'plugins/plugins-install-approval' { return '@dsh/markdown-check' }
     'automation/automation-list' { return '每日检查构建状态' }
     'automation/automation-empty' { return '还没有自动化任务' }
     'automation/automation-detail' { return '任务指令' }

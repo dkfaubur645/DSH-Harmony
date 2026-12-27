@@ -44,7 +44,7 @@ export class NativeUiFixture {
     'plan-subagent', 'plan-subagent-long-count', 'plan-dock-overlay', 'plan-off-error', 'subagent-continuable',
     'subagent-one-shot', 'subagent-unknown', 'subagent-parent-offline',
     'plugins-list', 'plugins-empty', 'plugins-error', 'plugins-detail',
-    'plugins-restart', 'plugins-install-failed',
+    'plugins-restart', 'plugins-install-failed', 'plugins-install-approval',
     'automation-list', 'automation-empty', 'automation-detail',
     'automation-editor', 'automation-history', 'automation-conflict',
     'more-actions',
