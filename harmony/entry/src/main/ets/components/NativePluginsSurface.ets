@@ -398,14 +398,14 @@ export struct NativePluginsSurface {
   private pageHeader(title: string, actionLabel: string = '', action: () => void = (): void => {}) {
     Row({ space: 4 }) {
       NativeIconButton({ glyph: 'chevron-left-outline', label: '返回', tone: 'primary',
-        glyphSize: NativeDesign.glyphControl, onPressed: (): void => { this.back(); } })
+        glyphSize: NativeDesign.glyphControlEmphasis, onPressed: (): void => { this.back(); } })
       Text(title).fontSize(NativeDesign.fontHeaderTitle).fontWeight(FontWeight.Medium).layoutWeight(1).maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.primaryText())
       if (this.refreshing) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(this.accent())
       if (actionLabel) {
-        Button(actionLabel, { type: ButtonType.Normal }).height(NativeDesign.compactHitTarget)
-          .padding({ left: 12, right: 12 }).fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(this.fieldSurface()).fontColor(this.primaryText()).onClick(action)
+        Button(actionLabel, { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
+          .padding({ left: 12, right: 12 }).fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
+          .backgroundColor(NativeDesign.accentSurface(this.dark)).fontColor(this.accent()).onClick(action)
       }
     }.width('100%').height(NativeDesign.headerHeight)
   }
@@ -413,9 +413,9 @@ export struct NativePluginsSurface {
   @Builder
   private searchField() {
     Row({ space: 8 }) {
-      DSHIcon({ glyph: 'search-outline', glyphSize: NativeDesign.glyphControl, color: this.tertiaryText() })
+      DSHIcon({ glyph: 'search-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.tertiaryText() })
       TextInput({ text: this.query, placeholder: '搜索插件或组件' })
-        .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCompact)
+        .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontBody).padding(0)
         .backgroundColor(Color.Transparent).fontColor(this.primaryText())
         .placeholderColor(this.tertiaryText())
         .onChange((value: string): void => { this.query = value; })
@@ -426,7 +426,7 @@ export struct NativePluginsSurface {
           .backgroundColor(Color.Transparent).accessibilityText('清除搜索')
           .onClick((): void => { this.query = ''; })
       }
-    }.width('100%').height(NativeDesign.standardRow).padding({ left: 10, right: 2 })
+    }.width('100%').height(NativeDesign.standardRow).padding({ left: NativeDesign.rowInset, right: 2 })
       .borderRadius(NativeDesign.radiusRow).backgroundColor(this.fieldSurface())
       .transition(NativeMotion.rowTransition())
   }
@@ -450,19 +450,19 @@ export struct NativePluginsSurface {
         }.width(NativeDesign.compactHitTarget).height(NativeDesign.compactHitTarget)
           .borderRadius(NativeDesign.radiusControl)
           .backgroundColor(bundle.enabled ? NativeDesign.accentSurface(this.dark) : this.fieldSurface())
-        Column({ space: 2 }) {
+        Column({ space: 3 }) {
           Row({ space: 6 }) {
-            Text(nativePluginTitle(bundle)).fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium)
+            Text(nativePluginTitle(bundle)).fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1).fontColor(this.primaryText())
             if (bundle.optional) this.chip('可选')
             if (bundle.official) this.chip('官方')
           }.width('100%')
-          Text(nativePluginDescription(bundle) || bundle.name).fontSize(NativeDesign.fontCaption)
+          Text(nativePluginDescription(bundle) || bundle.name).fontSize(NativeDesign.fontCompact)
             .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%').fontColor(this.secondaryText())
           Text(this.statusFor(bundle) + (bundle.version ? ' · v' + bundle.version : ''))
-            .fontSize(NativeDesign.fontMicro).maxLines(1).fontColor(bundle.errorCode ? this.danger() : this.tertiaryText())
+            .fontSize(NativeDesign.fontSection).maxLines(1).fontColor(bundle.errorCode ? this.danger() : this.tertiaryText())
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         if (bundle.installed && !bundle.readOnlyReason) {
           // Both branches are identical: flipping toggleGeneration after a
@@ -482,10 +482,10 @@ export struct NativePluginsSurface {
               .onChange((isOn: boolean): void => { this.toggleBundle(bundle); })
           }
         } else if (!bundle.installed && bundle.installSpec) {
-          Button('添加', { type: ButtonType.Normal }).height(NativeDesign.compactControl)
+          Button('添加', { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
             .id('plugin-install-' + bundle.name)
-            .fontSize(NativeDesign.fontCaption).padding({ left: 10, right: 10 })
-            .borderRadius(NativeDesign.radiusCompact)
+            .fontSize(NativeDesign.fontCompact).padding({ left: 10, right: 10 })
+            .borderRadius(NativeDesign.radiusControl)
             .backgroundColor(this.selectedSurface()).fontColor(this.accent())
             .onClick((): void => {
               this.openInstall(bundle.installSpec);
@@ -494,9 +494,9 @@ export struct NativePluginsSurface {
           DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact, color: this.tertiaryText() })
             .rotate({ angle: 180 })
         }
-      }.width('100%').constraintSize({ minHeight: NativeDesign.doubleLineRow })
-        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-    }.width('100%').borderRadius(NativeDesign.radiusRow).backgroundColor(Color.Transparent)
+      }.width('100%').constraintSize({ minHeight: NativeDesign.threeLineRow })
+        .padding({ left: NativeDesign.rowInset, right: NativeDesign.rowInset, top: 10, bottom: 10 })
+    }.width('100%').padding(0).borderRadius(NativeDesign.radiusRow).backgroundColor(Color.Transparent)
       .id('plugin-bundle-' + bundle.name)
       .onClick((): void => { this.openDetail(bundle); })
       .transition(NativeMotion.rowTransition())

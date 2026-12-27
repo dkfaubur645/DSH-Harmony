@@ -436,15 +436,15 @@ export struct NativeAutomationSurface {
     Row({ space: 4 }) {
       NativeIconButton({
         glyph: 'chevron-left-outline', label: '返回', tone: 'primary',
-        glyphSize: NativeDesign.glyphControl, onPressed: (): void => { this.back(); }
+        glyphSize: NativeDesign.glyphControlEmphasis, onPressed: (): void => { this.back(); }
       })
       Text(title).fontSize(NativeDesign.fontHeaderTitle).fontWeight(FontWeight.Medium).layoutWeight(1)
         .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.primaryText())
       if (this.refreshing) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(this.accent())
       if (actionLabel) {
-        Button(actionLabel, { type: ButtonType.Normal }).height(NativeDesign.compactHitTarget)
-          .padding({ left: 12, right: 12 }).fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(this.fieldSurface()).fontColor(this.primaryText()).onClick(action)
+        Button(actionLabel, { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
+          .padding({ left: 12, right: 12 }).fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
+          .backgroundColor(NativeDesign.accentSurface(this.dark)).fontColor(this.accent()).onClick(action)
       }
     }.width('100%').height(NativeDesign.headerHeight)
   }
@@ -452,9 +452,9 @@ export struct NativeAutomationSurface {
   @Builder
   private searchField() {
     Row({ space: 8 }) {
-      DSHIcon({ glyph: 'search-outline', glyphSize: NativeDesign.glyphControl, color: this.tertiaryText() })
+      DSHIcon({ glyph: 'search-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.tertiaryText() })
       TextInput({ text: this.query, placeholder: '搜索任务' })
-        .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCompact)
+        .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontBody).padding(0)
         .backgroundColor(Color.Transparent).fontColor(this.primaryText())
         .placeholderColor(this.tertiaryText())
         .onChange((value: string): void => { this.query = value; })
@@ -465,17 +465,17 @@ export struct NativeAutomationSurface {
           .backgroundColor(Color.Transparent).accessibilityText('清除搜索')
           .onClick((): void => { this.query = ''; })
       }
-    }.width('100%').height(NativeDesign.standardRow).padding({ left: 10, right: 2 })
+    }.width('100%').height(NativeDesign.standardRow).padding({ left: NativeDesign.rowInset, right: 2 })
       .borderRadius(NativeDesign.radiusRow).backgroundColor(this.fieldSurface())
       .transition(NativeMotion.rowTransition())
   }
 
   @Builder
   private filterButton(label: string, value: string) {
-    Button(label, { type: ButtonType.Normal }).layoutWeight(1).height(NativeDesign.compactHitTarget)
-      .fontSize(NativeDesign.fontCaption).borderRadius(NativeDesign.radiusControl)
-      .backgroundColor(this.filter === value ? this.raisedSurface() : Color.Transparent)
-      .fontColor(this.filter === value ? this.primaryText() : this.secondaryText())
+    Button(label, { type: ButtonType.Normal }).layoutWeight(1).height(NativeDesign.hitTarget)
+      .fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
+      .backgroundColor(this.filter === value ? NativeDesign.accentSurface(this.dark) : Color.Transparent)
+      .fontColor(this.filter === value ? this.accent() : this.secondaryText())
       .onClick((): void => {
         NativeMotion.animate(this.getUIContext(), 'micro', (): void => { this.filter = value; });
       })
@@ -488,7 +488,7 @@ export struct NativeAutomationSurface {
       this.filterButton('已暂停', 'paused')
       this.filterButton('已结束', 'ended')
       this.filterButton('全部', 'all')
-    }.width('100%').height(NativeDesign.compactRow).padding(3).borderRadius(NativeDesign.radiusRow)
+    }.width('100%').height(NativeDesign.standardRow).padding(2).borderRadius(NativeDesign.radiusRow)
       .backgroundColor(this.fieldSurface())
   }
 
@@ -529,28 +529,28 @@ export struct NativeAutomationSurface {
           .borderRadius(NativeDesign.radiusControl).backgroundColor(this.statusSurface(task.status))
         Column({ space: 3 }) {
           Row({ space: 6 }) {
-            Text(task.title).fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).layoutWeight(1)
+            Text(task.title).fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium).layoutWeight(1)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.primaryText())
             if (task.status !== 'active') {
-              Text(nativeAutomationStatus(task.status)).fontSize(NativeDesign.fontMicro)
+              Text(nativeAutomationStatus(task.status)).fontSize(NativeDesign.fontSection)
                 .fontColor(this.statusColor(task.status)).padding({ left: 5, right: 5, top: 2, bottom: 2 })
                 .borderRadius(NativeDesign.radiusBadge).backgroundColor(this.statusSurface(task.status))
             }
           }.width('100%')
-          Text(nativeAutomationRule(task)).fontSize(NativeDesign.fontCaption).maxLines(1)
+          Text(nativeAutomationRule(task)).fontSize(NativeDesign.fontCompact).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.secondaryText())
           Text(task.status === 'active' ?
             '下次 ' + nativeAutomationTimestamp(task.scheduledAt) +
               (task.executionActive ? ' · 执行中' : '') :
-            nativeAutomationTarget(task)).fontSize(NativeDesign.fontMicro).maxLines(1)
+            nativeAutomationTarget(task)).fontSize(NativeDesign.fontSection).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
             .fontColor(this.tertiaryText())
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact, color: this.tertiaryText() })
           .rotate({ angle: 180 })
-      }.width('100%').constraintSize({ minHeight: NativeDesign.doubleLineRow })
-        .padding({ left: NativeDesign.rowInset, right: NativeDesign.rowInset, top: 7, bottom: 7 })
-    }.width('100%').borderRadius(NativeDesign.radiusRow).backgroundColor(Color.Transparent)
+      }.width('100%').constraintSize({ minHeight: NativeDesign.threeLineRow })
+        .padding({ left: NativeDesign.rowInset, right: NativeDesign.rowInset, top: 10, bottom: 10 })
+    }.width('100%').padding(0).borderRadius(NativeDesign.radiusRow).backgroundColor(Color.Transparent)
       .id('automation-task-' + task.id)
       .onClick((): void => { this.openDetail(task); })
       .transition(NativeMotion.rowTransition())
