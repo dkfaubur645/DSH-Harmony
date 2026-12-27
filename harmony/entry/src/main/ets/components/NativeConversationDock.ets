@@ -10,7 +10,6 @@ export struct NativeConversationDock {
     Column({ space: 4 }) {
       this.content()
     }.width('100%').alignItems(HorizontalAlign.Center)
-      .padding({ left: 12, right: 12 })
       .accessibilityGroup(true)
   }
 }

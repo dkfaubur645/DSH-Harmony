@@ -39,9 +39,9 @@ export struct NativeTaskDock {
     Column({ space: 0 }) {
       Button({ type: ButtonType.Normal }) {
         Row({ space: 5 }) {
-          DSHIcon({ glyph: 'plan-outline', glyphSize: NativeDesign.glyphCompact,
+          DSHIcon({ glyph: 'plan-outline', glyphSize: NativeDesign.glyphControl,
             color: NativeDesign.textSecondary(this.dark) })
-          Text('任务计划').fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium)
+          Text('任务计划').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium)
             .fontColor(NativeDesign.textPrimary(this.dark))
           Text(nativePlanProgress(this.document)).fontSize(NativeDesign.fontSection).layoutWeight(1).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })

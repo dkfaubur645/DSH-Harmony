@@ -142,25 +142,25 @@ export struct NativeQueueDock {
   private actions(item: NativeQueueItem) {
     if (!item.pending && item.sourceKind !== 'tool-jobs') {
       Button({ type: ButtonType.Normal }) {
-        DSHIcon({ glyph: 'edit-outline', glyphSize: NativeDesign.glyphCompact,
+        DSHIcon({ glyph: 'edit-outline', glyphSize: NativeDesign.glyphControl,
           color: nativeQueueEditable(item) ? NativeDesign.textSecondary(this.dark) :
             NativeDesign.textTertiary(this.dark) })
-      }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
+      }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
         .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
         .enabled(nativeQueueEditable(item) && !this.busyId)
         .accessibilityText('修改排队消息').onClick((): void => { this.beginEdit(item); })
       Button({ type: ButtonType.Normal }) {
-        DSHIcon({ glyph: 'close-outline', glyphSize: NativeDesign.glyphCompact,
+        DSHIcon({ glyph: 'close-outline', glyphSize: NativeDesign.glyphControl,
           color: NativeDesign.textTertiary(this.dark) })
-      }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
+      }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
         .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
         .enabled(!this.busyId).accessibilityText('移除排队消息')
         .onClick((): void => { this.act(item, 'remove'); })
       Button({ type: ButtonType.Normal }) {
-        DSHIcon({ glyph: 'send-arrow', glyphSize: NativeDesign.glyphCompact,
+        DSHIcon({ glyph: 'send-arrow', glyphSize: NativeDesign.glyphControl,
           color: this.running ? NativeDesign.accent(this.dark) :
             NativeDesign.textTertiary(this.dark) })
-      }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
+      }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
         .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
         .id('queue-steer-' + item.id)
         .enabled(this.running && item.placement === 'queued' && !this.busyId).accessibilityText('立即发送排队消息')
@@ -172,7 +172,7 @@ export struct NativeQueueDock {
   private row(item: NativeQueueItem) {
     Row({ space: 6 }) {
       if (this.items.length === 1) {
-        DSHIcon({ glyph: 'queue-outline', glyphSize: NativeDesign.glyphCompact,
+        DSHIcon({ glyph: 'queue-outline', glyphSize: NativeDesign.glyphControl,
           color: NativeDesign.textTertiary(this.dark) })
       }
       if (this.editingId === item.id) {
@@ -184,16 +184,16 @@ export struct NativeQueueDock {
           .onChange((value: string): void => { this.editText = value; })
         Button({ type: ButtonType.Normal }) {
           if (this.busyId === item.id) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline)
-          else DSHIcon({ glyph: 'check-outline', glyphSize: NativeDesign.glyphCompact,
+          else DSHIcon({ glyph: 'check-outline', glyphSize: NativeDesign.glyphControl,
             color: NativeDesign.accent(this.dark) })
-        }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
+        }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
           .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
           .enabled(!!this.editText.trim() && !this.busyId)
           .accessibilityText('保存排队消息').onClick((): void => { this.act(item, 'edit', this.editText); })
         Button({ type: ButtonType.Normal }) {
-          DSHIcon({ glyph: 'close-outline', glyphSize: NativeDesign.glyphCompact,
+          DSHIcon({ glyph: 'close-outline', glyphSize: NativeDesign.glyphControl,
             color: NativeDesign.textTertiary(this.dark) })
-        }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
+        }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
           .borderRadius(NativeDesign.radiusControl).backgroundColor(Color.Transparent)
           .enabled(!this.busyId).accessibilityText('取消修改')
           .onClick((): void => { this.editingId = ''; })

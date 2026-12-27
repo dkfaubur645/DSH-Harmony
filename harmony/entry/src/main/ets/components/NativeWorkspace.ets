@@ -3807,7 +3807,7 @@ export struct NativeWorkspace {
       Row() {
         Button({ type: ButtonType.Normal }) {
           Row() {
-            Text(this.modelCaption).fontSize(NativeDesign.fontSection).maxLines(1).layoutWeight(1)
+            Text(this.modelCaption).fontSize(NativeDesign.fontSection).maxLines(2).layoutWeight(1)
               .fontColor(this.secondaryText())
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }.width('100%')
@@ -4045,7 +4045,7 @@ export struct NativeWorkspace {
                         this.copyFooter(message.footerCopyText, message.footerCopyMessageId);
                       }
                     })
-                  }.width('100%').padding({ left: 12, right: 12 })
+                  }.width('100%')
                 } else {
                   Row({ space: 8 }) {
                     Text(message.label + (message.text ? ' · ' + message.text : '')).fontSize(NativeDesign.fontCaption).layoutWeight(1)
@@ -4229,7 +4229,6 @@ export struct NativeWorkspace {
           })
       }
       NativeBottomConversationDock({
-        horizontalBleed: 12,
         contentInset: 0,
         elevated: this.liveTurnChangesVisible || this.attachments.length > 0 ||
           this.queueItems().length > 0 || this.error.length > 0

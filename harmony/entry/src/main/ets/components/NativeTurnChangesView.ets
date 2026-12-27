@@ -190,7 +190,7 @@ export struct NativeTurnChangesCard {
             .width('100%')
             .fontColor(NativeDesign.textPrimary(this.dark))
           if (this.fileDirectory(file)) {
-            Text(this.fileDirectory(file)).fontSize(NativeDesign.fontMicro).maxLines(1)
+            Text(this.fileDirectory(file)).fontSize(NativeDesign.fontCaption).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
               .fontColor(NativeDesign.textTertiary(this.dark))
@@ -209,7 +209,7 @@ export struct NativeTurnChangesCard {
             .fontColor(this.metricColor(false))
         }
       }.width('100%').padding({ left: 10, right: 10 })
-    }.height(NativeDesign.compactHitTarget).width('100%').padding(0)
+    }.height(NativeDesign.hitTarget).width('100%').padding(0)
       .borderRadius(NativeDesign.radiusCompact)
       .backgroundColor(Color.Transparent)
       .accessibilityText('打开已修改文件 ' + this.fileDisplayPath(file) + '，增加 ' + file.added +
@@ -238,7 +238,7 @@ export struct NativeTurnChangesCard {
                   .fontWeight(FontWeight.Medium).fontColor(this.metricColor(true))
                 Text('-' + formattedCount(this.summary.removed)).fontSize(NativeDesign.fontCaption)
                   .fontWeight(FontWeight.Medium).fontColor(this.metricColor(false))
-                Text(this.outcomeLabel()).fontSize(NativeDesign.fontMicro)
+                Text(this.outcomeLabel()).fontSize(NativeDesign.fontCaption)
                   .fontColor(NativeDesign.textTertiary(this.dark))
               }.width('100%')
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -257,7 +257,7 @@ export struct NativeTurnChangesCard {
           Button({ type: ButtonType.Normal }) {
             DSHIcon({ glyph: this.copied ? 'check-outline' : 'copy-outline', glyphSize: NativeDesign.glyphCompact,
               color: NativeDesign.textTertiary(this.dark) })
-          }.width(NativeDesign.compactControl).height(NativeDesign.compactControl)
+          }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
             .padding(0).borderRadius(NativeDesign.radiusControl)
             .backgroundColor(Color.Transparent)
             .accessibilityText(this.copied ? '答复已复制' : '复制最终答复')
@@ -286,9 +286,9 @@ export struct NativeTurnChangesCard {
           Row({ space: 4 }) {
             Text(this.expanded ? '收起文件' : '再显示 ' + (this.summary.files.length - 3) + ' 个文件').fontSize(NativeDesign.fontCaption)
             DSHIcon({ glyph: this.expanded ? 'chevron-up-outline' : 'chevron-down-outline',
-              glyphSize: NativeDesign.glyphMicro, color: NativeDesign.textTertiary(this.dark) })
+              glyphSize: NativeDesign.glyphCompact, color: NativeDesign.textTertiary(this.dark) })
           }
-        }.width('100%').height(NativeDesign.compactControl).padding({ left: 11, right: 11 })
+        }.width('100%').height(NativeDesign.hitTarget).padding({ left: 11, right: 11 })
           .borderRadius(0).backgroundColor(Color.Transparent)
           .fontColor(NativeDesign.textSecondary(this.dark))
           .onClick((): void => { this.toggle(); })
