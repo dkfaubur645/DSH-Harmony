@@ -47,7 +47,7 @@ if (-not $SkipBuild) {
   & $buildScript -DevEcoHome $DevEcoHome -Product store -BuildMode release | Out-Host
 }
 if (-not $SkipInstall) {
-  $hap = Join-Path $repo 'harmony\entry\build\default\outputs\default\entry-default-signed.hap'
+  $hap = Join-Path $repo 'harmony\entry\build\store\outputs\store\entry-store-signed.hap'
   if (-not (Test-Path -LiteralPath $hap)) {
     throw "Store HAP not found: $hap"
   }

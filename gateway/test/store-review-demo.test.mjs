@@ -246,6 +246,12 @@ test('review uploads and admin operations never escape the in-process showcase',
 });
 
 test('device driver hands the credential through a private file and covers review flows', () => {
+  assert.match(driver, /-Product store -BuildMode release/);
+  assert.match(
+    driver,
+    /harmony\\entry\\build\\store\\outputs\\store\\entry-store-signed\.hap/,
+  );
+  assert.doesNotMatch(driver, /harmony\\entry\\build\\default\\outputs\\default/);
   assert.match(driver, /hdc -t \$Device file send/);
   assert.match(driver, /\$\(cat /);
   assert.doesNotMatch(driver, /inputText \$\(\$key\.x\) \$\(\$key\.y\) \$accessKey/);
