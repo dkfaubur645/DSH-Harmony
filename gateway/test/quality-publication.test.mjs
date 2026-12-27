@@ -74,6 +74,22 @@ test('the repository protocol lock and all public references agree', () => {
   assert.equal(plugin.engines.dsh, result.lock.packageVersion);
 });
 
+test('the public site downloads the packaged plugin version', () => {
+  const plugin = JSON.parse(readFileSync(
+    path.join(root, 'plugins/dsh-harmony/package.json'),
+    'utf8',
+  ));
+  const site = readFileSync(path.join(root, 'site/index.html'), 'utf8');
+  const downloads = [...site.matchAll(
+    /releases\/download\/(plugin-v[0-9.]+)\/dsh-harmony-plugin-([0-9.]+)\.tgz/g,
+  )];
+  assert.ok(downloads.length > 0, 'site must link a versioned plugin tarball');
+  for (const [, tag, version] of downloads) {
+    assert.equal(tag, `plugin-v${plugin.version}`);
+    assert.equal(version, plugin.version);
+  }
+});
+
 test('protocol lock rejects malformed identity and incompatible documents', () => {
   const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
   const documents = Object.fromEntries(documentPaths.map(relativePath => [
