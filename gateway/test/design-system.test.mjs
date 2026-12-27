@@ -91,7 +91,7 @@ test('motion has one semantic source and reduced-motion bypasses every token', (
 test('phone selection and anchored menus cannot regress to desktop/modal behavior', () => {
   const source = read('components/NativeWorkspace.ets');
   assert.match(source, /private selectionSurface\(\): string \{[\s\S]{0,120}NativeDesign\.selection/);
-  assert.match(source, /backgroundColor\(this\.selected === row\.session\.id \?[\s\S]{0,80}this\.selectionSurface\(\)/);
+  assert.match(source, /backgroundColor\(this\.selected === row\.session\.id \?[\s\S]{0,80}NativeDesign\.selectedSurface\(this\.dark\)/);
   assert.doesNotMatch(source, /mask:\s*true/);
   assert.match(source, /mask:\s*false/);
   assert.match(source,

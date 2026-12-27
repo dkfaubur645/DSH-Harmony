@@ -87,10 +87,10 @@ test('major native pages share the documented content edge', () => {
 test('files, plugin rows and settings use the shared row and field recipes', () => {
   const browser = readComponent('NativeFileBrowser.ets');
   assert.match(browser, /\.layoutWeight\(1\)\.height\(NativeDesign\.standardRow\)/);
-  assert.match(browser, /\.height\(NativeDesign\.compactChip\).*NativeDesign\.radiusChip/s);
+  assert.match(browser, /\.height\(NativeDesign\.hitTarget\).*NativeDesign\.radiusChip/s);
 
   const plugins = readComponent('NativePluginsSurface.ets');
-  assert.match(plugins, /constraintSize\(\{ minHeight: NativeDesign\.doubleLineRow \}\)/);
+  assert.match(plugins, /constraintSize\(\{ minHeight: NativeDesign\.threeLineRow \}\)/);
   assert.match(plugins, /height\(NativeDesign\.compactControl\)/);
   assert.match(plugins, /height\(NativeDesign\.compactRow\)/);
 
@@ -100,12 +100,12 @@ test('files, plugin rows and settings use the shared row and field recipes', () 
   assert.match(settings, /minHeight: NativeDesign\.doubleLineRow/);
 });
 
-test('settings navigation rows stay compact while selector rows keep vertical rhythm', () => {
+test('settings navigation rows use standard height while selector rows keep vertical rhythm', () => {
   const settings = readComponent('NativeSettings.ets');
   assert.match(settings,
-    /private navigationRow\([\s\S]{0,900}constraintSize\(\{ minHeight: NativeDesign\.compactRow \}\)[\s\S]{0,240}constraintSize\(\{ minHeight: NativeDesign\.compactRow \}\)/);
+    /private navigationRow\([\s\S]{0,900}constraintSize\(\{ minHeight: NativeDesign\.standardRow \}\)[\s\S]{0,240}constraintSize\(\{ minHeight: NativeDesign\.standardRow \}\)/);
   assert.doesNotMatch(settings,
-    /private navigationRow\([\s\S]{0,900}NativeDesign\.standardRow/);
+    /private navigationRow\([\s\S]{0,900}NativeDesign\.compactRow/);
   const hostChoiceStart = settings.indexOf('private hostChoice(');
   const hostChoiceEnd = settings.indexOf('\n  @Builder', hostChoiceStart);
   assert.ok(hostChoiceStart >= 0 && hostChoiceEnd > hostChoiceStart,
@@ -126,7 +126,7 @@ test('turn file rows prioritize filename and reserve fixed metrics', () => {
   const metrics = card.indexOf("Text('+' + formattedCount(file.added))");
   assert.ok(filename >= 0 && directory > filename && metrics > directory);
   assert.match(card, /Text\(this\.fileName\(file\)\)\.fontSize\(NativeDesign\.fontSection\)/);
-  assert.match(card, /Text\(this\.fileDirectory\(file\)\)\.fontSize\(NativeDesign\.fontMicro\)/);
+  assert.match(card, /Text\(this\.fileDirectory\(file\)\)\.fontSize\(NativeDesign\.fontCaption\)/);
   assert.match(card, /constraintSize\(\{ minWidth: 0 \}\)/);
   assert.doesNotMatch(card, /Text\(this\.fileDisplayPath\(file\)\)/);
 });
@@ -161,7 +161,7 @@ test('composer send state shares the subagent input contract', () => {
   assert.match(workspace,
     /private composerCanSend\(\): boolean \{[\s\S]{0,260}this\.currentSubagentInputEnabled\(\)/);
   assert.match(workspace,
-    /\.backgroundColor\(NativeDesign\.accentStrong\(this\.dark\)\)[\s\S]{0,100}\.enabled\(this\.composerCanSend\(\)\)[\s\S]{0,100}\.opacity\(this\.composerCanSend\(\) \? 1 : 0\.4\)/);
+    /this\.composerIcon\('send-arrow', this\.sending, true\)[\s\S]{0,260}\.id\('composer-send'\)\.enabled\(this\.composerCanSend\(\)\)[\s\S]{0,100}\.opacity\(this\.composerCanSend\(\) \? 1 : 0\.4\)/);
 });
 
 test('conversation header uses compact custom subagent press feedback', () => {

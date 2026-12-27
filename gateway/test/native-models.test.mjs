@@ -2053,7 +2053,7 @@ test('turn change card and bottom live control keep compact ownership and motion
   assert.match(workspace, /NativeMotion\.disclosure\(this\.getUIContext\(\)[\s\S]{0,180}liveTurnChangesVisible = false/);
   assert.match(workspace, /nativeTurnChangeSummaryFromJson/);
   assert.match(workspace, /officialTurnChangeSequences\.get\(reference\.turnKey\)/);
-  assert.match(workspace, /NativeBottomConversationDock\(\{[\s\S]{0,260}horizontalBleed: 12/);
+  assert.match(workspace, /NativeBottomConversationDock\(\{\s*contentInset: 0,\s*elevated:/);
   assert.match(workspace,
     /elevated: this\.liveTurnChangesVisible \|\| this\.attachments\.length > 0 \|\|[\s\S]{0,120}this\.error\.length > 0/);
   assert.doesNotMatch(workspace, /bottomDockContentHeight|bottomDockOverlayInset|translate\(\{ y: -\(this\.bottomDock/);
@@ -2296,7 +2296,7 @@ test('todo_write projects structured status rows and the newest replacement plan
     import.meta.url),'utf8');
   assert.match(taskDock,/constraintSize\(\{ maxHeight: 180 \}\)/);
   assert.match(taskDock,/NativeMotion\.disclosure\(this\.getUIContext\(\)/);
-  assert.match(taskDock,/\.height\(NativeDesign\.compactControl\)/);
+  assert.match(taskDock,/\.height\(NativeDesign\.hitTarget\)/);
   assert.match(taskDock,/\.backgroundColor\(NativeDesign\.raised\(this\.dark\)\)/);
   const showcase=readFileSync(new URL('../../harmony/entry/src/main/ets/services/StoreShowcaseClient.ets',
     import.meta.url),'utf8');
@@ -3373,17 +3373,17 @@ test('native transport shares only gateway cookies, disables redirects and never
   assert.equal(delivered,0,'retired socket callbacks must not update the new interface');
 });
 
-test('composer source contract uses intrinsic model width, natural dock height and native image/file actions', () => {
+test('composer source contract uses flexible model width, natural dock height and native image/file actions', () => {
   const source=readFileSync(new URL('../../harmony/entry/src/main/ets/components/NativeWorkspace.ets', import.meta.url),'utf8');
   const modelSource=readFileSync(new URL('../../harmony/entry/src/main/ets/services/NativeSessionModel.ets', import.meta.url),'utf8');
   const clientSource=readFileSync(new URL('../../harmony/entry/src/main/ets/services/NativeHarnessClient.ets', import.meta.url),'utf8');
   assert.match(source,/enableArrow:\s*false/);
-  assert.doesNotMatch(source,/Text\(this\.modelCaption\)[^\n]*layoutWeight\(1\)/);
+  assert.match(source,/Text\(this\.modelCaption\)[^\n]*layoutWeight\(1\)/);
   assert.match(source,/accessibilityText\(this\.attaching \? '读取中' : '添加图片'\)/);
   assert.match(source,/accessibilityText\('添加文件'\)[\s\S]{0,180}onClick\(\(\)\s*=>\s*\{\s*this\.attachFiles\(\);/);
   assert.doesNotMatch(source,/accessibilityText\('更多附件'\)\s*[\s\S]{0,120}\.onClick\(this\.onCompatibility\)/);
-  assert.match(source,/symbol|glyph: 'image-outline'/);
-  assert.match(source,/glyph: 'file-outline'/);
+  assert.match(source,/composerIcon\('image-outline', this\.attaching, false\)/);
+  assert.match(source,/composerIcon\('file-outline', false, false\)/);
   assert.match(clientSource,/requestInStream\(this\.origin \+ '\/pocket\/api\/native\/upload'/);
   assert.match(source,/this\.attaching = false;[\s\S]{0,180}added\.forEach/);
   assert.match(source,/NativeBottomConversationDock\(\{/);

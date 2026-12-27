@@ -25,7 +25,7 @@ test('compact visual controls use semantic dimensions', () => {
 
   for (const component of ['NativeAutomationSurface.ets', 'NativePluginsSurface.ets']) {
     const source = readComponent(component);
-    assert.match(source, /Button\(actionLabel[\s\S]{0,120}height\(NativeDesign\.compactHitTarget\)/);
+    assert.match(source, /Button\(actionLabel[\s\S]{0,120}height\(NativeDesign\.hitTarget\)/);
     assert.match(source, /Button\(this\.conflict \? '刷新' : '重试'|Button\('重试'/);
     assert.match(source, /height\(NativeDesign\.compactControl\)/);
   }
@@ -34,7 +34,7 @@ test('compact visual controls use semantic dimensions', () => {
   assert.match(automation, /Button\(label[\s\S]{0,100}height\(NativeDesign\.compactChip\)/);
   assert.match(
     automation,
-    /Text\(nativeAutomationRule\(task\)\)\.fontSize\(NativeDesign\.fontCaption\)\.maxLines\(1\)/,
+    /Text\(nativeAutomationRule\(task\)\)\.fontSize\(NativeDesign\.fontCompact\)\.maxLines\(1\)/,
   );
   assert.doesNotMatch(
     automation,
@@ -59,7 +59,7 @@ test('turn change cards prioritize filenames and align to composer width', () =>
   const workspace = readComponent('NativeWorkspace.ets');
   assert.match(
     workspace,
-    /Row\(\) \{\s*NativeTurnChangesCard\(\{[\s\S]{0,900}\}\.width\('100%'\)\.padding\(\{ left: 12, right: 12 \}\)/,
+    /Row\(\) \{\s*NativeTurnChangesCard\(\{[\s\S]{0,900}\}\.width\('100%'\)\s*\} else/,
   );
 
   const card = readComponent('NativeTurnChangesView.ets');
@@ -68,8 +68,8 @@ test('turn change cards prioritize filenames and align to composer width', () =>
   const metrics = card.indexOf("Text('+' + formattedCount(file.added))");
   assert.ok(filename >= 0 && directory > filename && metrics > directory,
     'filename and fixed metrics must appear before the secondary directory line');
-  assert.match(card, /height\(NativeDesign\.compactHitTarget\)\.width\('100%'\)/);
-  assert.match(card, /height\(NativeDesign\.compactControl\)/);
+  assert.match(card, /height\(NativeDesign\.hitTarget\)\.width\('100%'\)/);
+  assert.match(card, /width\(NativeDesign\.hitTarget\)\.height\(NativeDesign\.hitTarget\)/);
 });
 
 test('interaction cards use compact, correct controls', () => {
@@ -104,7 +104,7 @@ test('task plan header and overflow plan action stay compact and clipped', () =>
   const dock = readComponent('NativeTaskDock.ets');
   assert.match(
     dock,
-    /\.height\(NativeDesign\.compactControl\)\.width\('100%'\)\.padding\(0\)\.borderRadius\(0\)/,
+    /\.height\(NativeDesign\.hitTarget\)\.width\('100%'\)\.padding\(0\)\.borderRadius\(0\)/,
   );
   assert.match(dock, /constraintSize\(\{ maxWidth: 620 \}\)\.clip\(true\)/);
 
