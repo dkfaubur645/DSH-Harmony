@@ -679,7 +679,7 @@ export struct NativeFilePreview {
     Row({ space: 4 }) {
       Column({ space: 1 }) {
         Row({ space: 6 }) {
-          Text(this.title).fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).maxLines(1)
+          Text(this.title).fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
             .fontColor(NativeDesign.textPrimary(this.dark))
             .id('document-preview-title')
@@ -691,7 +691,7 @@ export struct NativeFilePreview {
         }.width('100%')
         if (this.lineLabel || this.bytesLabel) {
           Text([this.lineLabel, this.bytesLabel].filter((value: string) => !!value).join(' · '))
-            .fontSize(NativeDesign.fontMicro).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .fontSize(NativeDesign.fontSection).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
             .fontColor(NativeDesign.textTertiary(this.dark))
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -705,13 +705,13 @@ export struct NativeFilePreview {
         }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
       } else {
         NativeIconButton({
-          glyph: 'download-outline', label: '下载文件', glyphSize: NativeDesign.glyphControl,
+          glyph: 'download-outline', label: '下载文件', glyphSize: NativeDesign.glyphControlEmphasis,
           controlId: 'document-download',
           onPressed: (): void => { this.download(); }
         })
       }
       NativeIconButton({
-        glyph: 'close-outline', label: '关闭预览', tone: 'primary', glyphSize: NativeDesign.glyphControl,
+        glyph: 'close-outline', label: '关闭预览', tone: 'primary', glyphSize: NativeDesign.glyphControlEmphasis,
         controlId: 'document-close',
         onPressed: (): void => { this.onClose(); }
       })

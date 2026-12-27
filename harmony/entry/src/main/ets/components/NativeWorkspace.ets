@@ -3495,7 +3495,7 @@ export struct NativeWorkspace {
     }.padding({ left: 10, right: 4, top: 2, bottom: 2 }).width('100%')
       .constraintSize({ minHeight: NativeDesign.standardRow }).borderRadius(NativeDesign.radiusRow)
       .backgroundColor(this.selected === row.session.id ?
-        this.selectionSurface() : Color.Transparent)
+        NativeDesign.selectedSurface(this.dark) : Color.Transparent)
       .animation(NativeMotion.implicit('micro'))
       .transition(NativeMotion.workspaceChildrenTransition())
   }
@@ -3596,11 +3596,11 @@ export struct NativeWorkspace {
       }.width('100%').height(NativeDesign.headerHeight)
       if (!this.searchOpen) {
       Button({ type: ButtonType.Normal }) {
-        Row({ space: 9 }) {
-          DSHIcon({ glyph: 'new-chat-outline', glyphSize: NativeDesign.glyphControl, color: this.primaryText() })
+        Row({ space: 10 }) {
+          DSHIcon({ glyph: 'new-chat-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.primaryText() })
           Text('新会话').fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium)
           Blank()
-        }.width('100%').padding({ left: 10, right: 10 })
+        }.width('100%').padding({ left: NativeDesign.rowInset, right: NativeDesign.rowInset })
       }.width('100%').height(NativeDesign.hitTarget).borderRadius(NativeDesign.radiusRow)
         .backgroundColor(this.fieldSurface())
         .fontColor(this.primaryText()).enabled(!this.loading)
@@ -3609,36 +3609,36 @@ export struct NativeWorkspace {
       Column({ space: 1 }) {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 10 }) {
-            DSHIcon({ glyph: 'code-outline', glyphSize: NativeDesign.glyphControl, color: this.secondaryText() })
+            DSHIcon({ glyph: 'code-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.secondaryText() })
             Text('插件').fontSize(NativeDesign.fontBody).layoutWeight(1).fontColor(this.primaryText())
-            DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphInline, color: this.tertiaryText() })
+            DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact, color: this.tertiaryText() })
               .rotate({ angle: 180 })
-          }.width('100%').padding({ left: 10, right: 10 })
+          }.width('100%').padding({ left: NativeDesign.rowInset, right: NativeDesign.rowInset })
         }.width('100%').height(NativeDesign.hitTarget).borderRadius(NativeDesign.radiusControl)
           .backgroundColor(Color.Transparent)
           .id('sidebar-plugins')
           .onClick((): void => { this.openDrawerDestination('plugins'); })
         Button({ type: ButtonType.Normal }) {
           Row({ space: 10 }) {
-            DSHIcon({ glyph: 'plan-outline', glyphSize: NativeDesign.glyphControl, color: this.secondaryText() })
+            DSHIcon({ glyph: 'plan-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.secondaryText() })
             Text('自动化任务').fontSize(NativeDesign.fontBody).layoutWeight(1).fontColor(this.primaryText())
-            DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphInline, color: this.tertiaryText() })
+            DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact, color: this.tertiaryText() })
               .rotate({ angle: 180 })
-          }.width('100%').padding({ left: 10, right: 10 })
+          }.width('100%').padding({ left: NativeDesign.rowInset, right: NativeDesign.rowInset })
         }.width('100%').height(NativeDesign.hitTarget).borderRadius(NativeDesign.radiusControl)
           .backgroundColor(Color.Transparent)
           .id('sidebar-automation')
           .onClick((): void => { this.openDrawerDestination('automation'); })
         Button({ type: ButtonType.Normal }) {
           Row({ space: 10 }) {
-            DSHIcon({ glyph: 'ellipsis-outline', glyphSize: NativeDesign.glyphControl, color: this.secondaryText() })
+            DSHIcon({ glyph: 'ellipsis-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.secondaryText() })
             Text('更多').fontSize(NativeDesign.fontBody).layoutWeight(1).fontColor(this.primaryText())
-            DSHIcon({ glyph: 'chevron-down-outline', glyphSize: NativeDesign.glyphInline, color: this.tertiaryText() })
+            DSHIcon({ glyph: 'chevron-down-outline', glyphSize: NativeDesign.glyphCompact, color: this.tertiaryText() })
               .rotate({ angle: this.moreOpen ? 180 : 0 })
               .animation(NativeMotion.implicit('micro'))
-          }.width('100%').padding({ left: 10, right: 10 })
+          }.width('100%').padding({ left: NativeDesign.rowInset, right: NativeDesign.rowInset })
         }.width('100%').height(NativeDesign.hitTarget).borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(this.moreOpen ? this.fieldSurface() : Color.Transparent)
+          .backgroundColor(this.moreOpen ? NativeDesign.selectedSurface(this.dark) : Color.Transparent)
           .id('sidebar-more')
           .accessibilityText(this.moreOpen ? '收起更多' : '展开更多')
           .onClick((): void => { this.toggleMore(); })
@@ -3646,18 +3646,18 @@ export struct NativeWorkspace {
           Column({ space: 1 }) {
             Button({ type: ButtonType.Normal }) {
               Row({ space: 10 }) {
-                DSHIcon({ glyph: 'folder-outline', glyphSize: NativeDesign.glyphControl, color: this.secondaryText() })
+                DSHIcon({ glyph: 'folder-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.secondaryText() })
                 Text('文件浏览').fontSize(NativeDesign.fontCompact).layoutWeight(1).fontColor(this.primaryText())
-              }.width('100%').padding({ left: 30, right: 10 })
+              }.width('100%').padding({ left: NativeDesign.rowInset + NativeDesign.glyphControlEmphasis + 10, right: NativeDesign.rowInset })
             }.width('100%').height(NativeDesign.compactRow).borderRadius(NativeDesign.radiusControl)
               .backgroundColor(Color.Transparent).enabled(!!this.moreFileSession())
               .id('sidebar-files')
               .onClick((): void => { this.openMoreFileBrowser(); })
             Button({ type: ButtonType.Normal }) {
               Row({ space: 10 }) {
-                DSHIcon({ glyph: 'settings-outline', glyphSize: NativeDesign.glyphControl, color: this.secondaryText() })
+                DSHIcon({ glyph: 'settings-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.secondaryText() })
                 Text('应用设置').fontSize(NativeDesign.fontCompact).layoutWeight(1).fontColor(this.primaryText())
-              }.width('100%').padding({ left: 30, right: 10 })
+              }.width('100%').padding({ left: NativeDesign.rowInset + NativeDesign.glyphControlEmphasis + 10, right: NativeDesign.rowInset })
             }.width('100%').height(NativeDesign.compactRow).borderRadius(NativeDesign.radiusControl)
               .backgroundColor(Color.Transparent)
               .onClick((): void => { this.openMoreSettings(); })

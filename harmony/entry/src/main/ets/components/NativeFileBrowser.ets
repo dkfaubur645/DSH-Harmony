@@ -346,19 +346,19 @@ export struct NativeFileBrowser {
         glyph: 'chevron-left-outline',
         label: '返回',
         tone: 'primary',
-        glyphSize: NativeDesign.glyphControl,
+        glyphSize: NativeDesign.glyphControlEmphasis,
         onPressed: (): void => { this.back(false); }
       })
       Column({ space: 1 }) {
         Row({ space: 5 }) {
-          Text(this.search ? '搜索文件' : this.relativeNavigation() || '工作区').fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).maxLines(1)
+          Text(this.search ? '搜索文件' : this.relativeNavigation() || '工作区').fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .fontColor(NativeDesign.textPrimary(this.dark))
           if (this.navigating) {
             LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(NativeDesign.accent(this.dark))
           }
         }.width('100%')
-        Text(!this.search && this.relativeNavigation() ? '文件夹' : '工作区根目录').fontSize(NativeDesign.fontMicro)
+        Text(!this.search && this.relativeNavigation() ? '文件夹' : '工作区根目录').fontSize(NativeDesign.fontSection)
           .fontColor(NativeDesign.textTertiary(this.dark))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       if (!this.search) {
@@ -367,7 +367,7 @@ export struct NativeFileBrowser {
         NativeIconButton({
           glyph: 'browse-outline',
           label: '返回工作区根目录',
-          glyphSize: NativeDesign.glyphControl,
+          glyphSize: NativeDesign.glyphControlEmphasis,
           controlEnabled: !!this.relativeNavigation(),
           onPressed: (): void => { if (this.relativeNavigation()) this.navigate(''); }
         })
@@ -377,7 +377,7 @@ export struct NativeFileBrowser {
         label: '关闭文件浏览器',
         tone: 'primary',
         controlId: 'file-browser-close',
-        glyphSize: NativeDesign.glyphControl,
+        glyphSize: NativeDesign.glyphControlEmphasis,
         onPressed: (): void => { this.onClose(); }
       })
     }.width('100%').height(NativeDesign.headerHeight)
@@ -387,31 +387,29 @@ export struct NativeFileBrowser {
     Scroll() {
       Row({ space: 2 }) {
         Button(this.relativeNavigation() ? '工作区' : '根目录', { type: ButtonType.Normal })
-          .height(NativeDesign.compactChip).fontSize(NativeDesign.fontMicro)
+          .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection)
           .borderRadius(NativeDesign.radiusChip).padding({ left: 6, right: 6 })
           .backgroundColor(Color.Transparent)
           .fontColor(NativeDesign.textTertiary(this.dark))
-          .responseRegion({ x: 0, y: -9, width: '100%', height: NativeDesign.hitTarget })
           .enabled(!!this.relativeNavigation()).onClick(() => { this.navigate(''); })
         ForEach(this.crumbs(), (part: NativePathPart, index: number) => {
-          Text('/').fontSize(NativeDesign.fontMicro).fontColor(NativeDesign.textTertiary(this.dark))
+          Text('/').fontSize(NativeDesign.fontSection).fontColor(NativeDesign.textTertiary(this.dark))
           Button(part.label, { type: ButtonType.Normal })
-            .height(NativeDesign.compactChip).fontSize(NativeDesign.fontMicro)
+            .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection)
             .borderRadius(NativeDesign.radiusChip).padding({ left: 5, right: 5 })
             .backgroundColor(Color.Transparent)
             .fontColor(index === this.crumbs().length - 1 ?
               NativeDesign.textPrimary(this.dark) : NativeDesign.textTertiary(this.dark))
-            .responseRegion({ x: 0, y: -9, width: '100%', height: NativeDesign.hitTarget })
             .onClick(() => { this.navigate(part.path); })
         }, (part: NativePathPart) => part.path)
       }.constraintSize({ minWidth: '100%' }).justifyContent(FlexAlign.Start)
-    }.scrollable(ScrollDirection.Horizontal).width('100%').height(NativeDesign.compactChip)
+    }.scrollable(ScrollDirection.Horizontal).width('100%').height(NativeDesign.hitTarget)
   }
   @Builder
   private fileIcon(entry: NativeDirectoryEntry) {
     DSHIcon({
       glyph: entry.type === 'directory' ? 'folder-outline' : entry.type === 'file' ? 'code-outline' : 'question-outline',
-      glyphSize: NativeDesign.glyphControl, color: entry.type === 'directory' ?
+      glyphSize: NativeDesign.glyphControlEmphasis, color: entry.type === 'directory' ?
         NativeDesign.accent(this.dark) : NativeDesign.textSecondary(this.dark)
     })
   }
@@ -422,10 +420,10 @@ export struct NativeFileBrowser {
         Row({ space: 9 }) {
           this.fileIcon(entry)
           Column({ space: 1 }) {
-            Text(entry.name).fontSize(NativeDesign.fontCompact).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(entry.name).fontSize(NativeDesign.fontBody).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               .fontColor(NativeDesign.textPrimary(this.dark))
             if (entry.type === 'file' && entry.size >= 0 || entry.type === 'other') {
-              Text(entry.type === 'other' ? '不支持预览' : this.formatBytes(entry.size)).fontSize(NativeDesign.fontMicro)
+              Text(entry.type === 'other' ? '不支持预览' : this.formatBytes(entry.size)).fontSize(NativeDesign.fontSection)
                 .fontColor(NativeDesign.textTertiary(this.dark))
             }
           }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -438,14 +436,16 @@ export struct NativeFileBrowser {
         .id('file-entry-' + entry.name)
         .onClick(() => { this.open(entry); })
       if (entry.type === 'directory') {
-        DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphInline,
-          color: NativeDesign.textTertiary(this.dark) }).rotate({ angle: 180 })
+        Stack() {
+          DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact,
+            color: NativeDesign.textTertiary(this.dark) }).rotate({ angle: 180 })
+        }.width(NativeDesign.hitTarget)
       } else if (entry.type === 'file') {
         Button({ type: ButtonType.Normal }) {
           if (this.downloadingFile === this.child(entry)) {
             LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(NativeDesign.accent(this.dark))
           } else {
-            DSHIcon({ glyph: 'download-outline', glyphSize: NativeDesign.glyphControl,
+            DSHIcon({ glyph: 'download-outline', glyphSize: NativeDesign.glyphControlEmphasis,
               color: NativeDesign.textTertiary(this.dark) })
           }
         }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget).padding(0)

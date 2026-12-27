@@ -616,14 +616,14 @@ export struct NativeSettings {
         DSHIcon({ glyph: icon, glyphSize: NativeDesign.glyphControlEmphasis, color: this.secondaryText() })
         Text(title).fontSize(NativeDesign.fontBody).layoutWeight(1).fontColor(this.primaryText())
         if (detail) {
-          Text(detail).fontSize(NativeDesign.fontSection).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            .fontColor(this.tertiaryText())
+          Text(detail).constraintSize({ maxWidth: '46%' }).fontSize(NativeDesign.fontSection).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .fontColor(this.secondaryText())
         }
         DSHIcon({ glyph: 'chevron-left-outline', glyphSize: NativeDesign.glyphCompact, color: this.tertiaryText() })
           .rotate({ angle: 180 })
-      }.width('100%').constraintSize({ minHeight: NativeDesign.compactRow })
+      }.width('100%').constraintSize({ minHeight: NativeDesign.standardRow })
         .padding({ left: NativeDesign.cardPadding, right: NativeDesign.rowInset })
-    }.width('100%').constraintSize({ minHeight: NativeDesign.compactRow })
+    }.width('100%').constraintSize({ minHeight: NativeDesign.standardRow })
       .borderRadius(0).backgroundColor(Color.Transparent)
       .accessibilityText(title + (detail ? '，' + detail : ''))
       .id('settings-open-' + page)
