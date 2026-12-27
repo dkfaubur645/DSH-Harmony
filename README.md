@@ -93,7 +93,7 @@ DSH Harmony 以 ArkUI 构建单一原生工作空间：会话、工作过程、�
 
 ## 开始使用
 
-> **版本要求**　App `0.5.0` 搭配插件 `0.5.1`，仅支持 DeepSeek Harness（DSH）`0.4.0-rc.1`。升级前请先核对 DSH 版本。
+> **版本要求**　App `0.5.1` 搭配插件 `0.5.1`，仅支持 DeepSeek Harness（DSH）`0.4.0-rc.1`。升级前请先核对 DSH 版本。
 
 ### 1. 安装 App
 

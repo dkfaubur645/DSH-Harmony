@@ -91,7 +91,7 @@ Login stays flexible:
 
 ## Get started
 
-> **Compatibility**　App `0.5.0` and plugin `0.5.1` support only DeepSeek Harness (DSH) `0.4.0-rc.1`. Check your DSH version before upgrading.
+> **Compatibility**　App `0.5.1` and plugin `0.5.1` support only DeepSeek Harness (DSH) `0.4.0-rc.1`. Check your DSH version before upgrading.
 
 ### 1. Install the app
 
