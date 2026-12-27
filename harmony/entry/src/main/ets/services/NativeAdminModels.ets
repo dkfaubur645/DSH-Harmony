@@ -353,17 +353,33 @@ export function nativeAutomationDraftFromTask(task: NativeAutomationTask): Nativ
   return draft;
 }
 
-export function nativeAutomationDraftValid(draft: NativeAutomationDraft): boolean {
-  if (!draft.title.trim() || draft.title.trim().length > 120 || !draft.prompt.trim()) return false;
+export function nativeAutomationDraftIssue(draft: NativeAutomationDraft): string {
+  if (!draft.title.trim()) return '请填写任务名称';
+  if (draft.title.trim().length > 120) return '任务名称最多 120 个字符';
+  if (!draft.prompt.trim()) return '请填写任务指令';
   if ((draft.kind === 'after' || draft.kind === 'every') &&
-    (!/^[1-9]\d*$/.test(draft.interval) || !Number.isSafeInteger(Number(draft.interval)))) return false;
-  if (['daily', 'weekly'].includes(draft.kind) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time)) return false;
-  if (draft.kind === 'weekly' && !draft.weekdays.length) return false;
-  if (draft.kind === 'cron' && draft.expression.trim().split(/\s+/).length !== 5) return false;
-  if (draft.kind === 'rrule' && !draft.rrule.trim()) return false;
-  if (draft.kind === 'at' && (!draft.atDate.trim() || !draft.timeZone.trim() ||
-    !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(draft.atTime.trim()))) return false;
-  if (draft.targetKind !== 'session' && draft.workspaceId.trim() && draft.cwd.trim()) return false;
-  if (draft.targetKind === 'session' && !draft.sessionId.trim()) return false;
-  return true;
+    (!/^[1-9]\d*$/.test(draft.interval) || !Number.isSafeInteger(Number(draft.interval) * 60))) {
+    return '分钟数应为正整数';
+  }
+  if (['daily', 'weekly'].includes(draft.kind) && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.time)) {
+    return '请用 24 小时制填写时间，例如 09:30';
+  }
+  if (draft.kind === 'weekly' && !draft.weekdays.length) return '请至少选择一个执行日';
+  if (draft.kind === 'cron' && draft.expression.trim().split(/\s+/).length !== 5) return 'Cron 表达式需要五个字段';
+  if (draft.kind === 'rrule' && !draft.rrule.trim()) return '请填写 RRULE 规则';
+  if (draft.kind === 'at') {
+    const date = draft.atDate.trim();
+    const stamp = Date.parse(date + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(stamp) ||
+      new Date(stamp).toISOString().slice(0, 10) !== date) return '请输入有效日期，格式为 YYYY-MM-DD';
+    if (!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(draft.atTime.trim())) return '请填写时间，例如 09:30 或 09:30:15';
+  }
+  if (['at', 'daily', 'weekly', 'cron'].includes(draft.kind) && !draft.timeZone.trim()) return '请填写时区';
+  if (draft.targetKind !== 'session' && draft.workspaceId.trim() && draft.cwd.trim()) return '项目和工作目录只能填写一项';
+  if (draft.targetKind === 'session' && !draft.sessionId.trim()) return '请填写目标会话 ID';
+  return '';
+}
+
+export function nativeAutomationDraftValid(draft: NativeAutomationDraft): boolean {
+  return nativeAutomationDraftIssue(draft) === '';
 }

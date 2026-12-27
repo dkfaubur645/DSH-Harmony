@@ -1,3 +1,4 @@
+import { NativeActionLabel } from './NativeActionLabel';
 import { NativeHarnessClient, NativeHttpError } from '../services/NativeHarnessClient';
 import { NativeAdminClient } from '../services/NativeAdminClient';
 import {
@@ -7,7 +8,7 @@ import {
   NativeAutomationHistory,
   NativeAutomationTask,
   nativeAutomationDraftFromTask,
-  nativeAutomationDraftValid,
+  nativeAutomationDraftIssue,
   nativeAutomationKind,
   nativeAutomationMatches,
   nativeAutomationRule,
@@ -36,6 +37,10 @@ export struct NativeAutomationSurface {
   @State private loading: boolean = true;
   @State private refreshing: boolean = false;
   @State private historyLoading: boolean = false;
+  @State private choosingRule: boolean = false;
+  @State private reloading: boolean = false;
+  private initialDraft: string = '';
+  private historyRevision: number = 0;
   @State private saving: boolean = false;
   @State private actionBusy: string = '';
   @State private error: string = '';
@@ -172,16 +177,54 @@ export struct NativeAutomationSurface {
     });
   }
 
+  private leaveEditor(): void {
+    this.actionError = '';
+    this.conflict = false;
+    this.choosingRule = false;
+    this.setPage(this.editing && this.selected.id ? 'detail' : 'root', -1);
+  }
+
+  private confirmDraftLoss(reload: boolean): void {
+    if (JSON.stringify(this.currentDraft()) === this.initialDraft) {
+      if (reload) this.reloadConflict();
+      else this.leaveEditor();
+      return;
+    }
+    this.getUIContext().showAlertDialog({
+      title: reload ? '载入最新版本？' : '放弃未保存的修改？',
+      message: reload ? '载入成功后，当前修改将被替换。' : '离开后将无法恢复本次修改。',
+      autoCancel: true,
+      primaryButton: { value: '继续编辑', action: (): void => {} },
+      secondaryButton: {
+        value: reload ? '载入最新版本' : '放弃修改', fontColor: this.danger(),
+        action: (): void => {
+          if (!this.mounted || this.page !== 'editor') return;
+          if (reload) this.reloadConflict();
+          else this.leaveEditor();
+        }
+      }
+    });
+  }
+
   private back(): void {
+    if (this.saving || this.reloading || this.actionBusy) {
+      this.getUIContext().getPromptAction().showToast({ message: '正在处理，请稍候', duration: 1200 });
+      return;
+    }
     if (this.page === 'root') {
       this.onClose();
       return;
     }
     if (this.page === 'editor') {
-      this.setPage(this.editing && this.selected.id ? 'detail' : 'root', -1);
+      if (this.choosingRule) this.choosingRule = false;
+      else this.confirmDraftLoss(false);
       return;
     }
+    this.actionError = '';
+    this.conflict = false;
     if (this.page === 'history') {
+      this.historyRevision++;
+      this.historyLoading = false;
       this.setPage('detail', -1);
       return;
     }
@@ -247,6 +290,8 @@ export struct NativeAutomationSurface {
     this.formWorkspaceId = draft.workspaceId;
     this.formPreset = draft.agentPreset;
     this.formUpdatedAt = draft.updatedAt;
+    this.initialDraft = JSON.stringify(this.currentDraft());
+    this.choosingRule = false;
   }
 
   private currentDraft(): NativeAutomationDraft {
@@ -273,8 +318,12 @@ export struct NativeAutomationSurface {
     return draft;
   }
 
-  private formValid(): boolean {
-    return nativeAutomationDraftValid(this.currentDraft());
+  private formIssue(): string {
+    return nativeAutomationDraftIssue(this.currentDraft());
+  }
+
+  private canSave(): boolean {
+    return !this.saving && !this.reloading && !this.conflict && !this.choosingRule && !this.formIssue();
   }
 
   private openCreate(): void {
@@ -293,7 +342,7 @@ export struct NativeAutomationSurface {
   }
 
   private async save(): Promise<void> {
-    if (this.saving || !this.formValid()) return;
+    if (!this.canSave()) return;
     this.saving = true;
     this.actionError = '';
     this.conflict = false;
@@ -318,11 +367,27 @@ export struct NativeAutomationSurface {
   }
 
   private async reloadConflict(): Promise<void> {
-    this.actionError = '';
-    this.conflict = false;
-    await this.refresh(true);
-    const current = this.selected.id ? this.taskFor(this.selected.id) : null;
-    if (current) this.loadDraft(nativeAutomationDraftFromTask(current));
+    if (this.reloading || !this.selected.id) return;
+    this.reloading = true;
+    try {
+      const current = await this.admin.automation(this.selected.id);
+      if (!this.mounted) return;
+      if (current.id !== this.selected.id) throw new Error('未找到最新版本');
+      this.selected = current;
+      this.catalog.items = this.catalog.items.map((task: NativeAutomationTask): NativeAutomationTask =>
+        task.id === current.id ? current : task);
+      if (this.page === 'editor') {
+        if (current.status === 'ended') this.leaveEditor();
+        else this.loadDraft(nativeAutomationDraftFromTask(current));
+      }
+      this.actionError = '';
+      this.error = '';
+      this.conflict = false;
+    } catch (error) {
+      if (this.mounted) this.actionError = '未载入最新版本 · ' + this.errorText(error as Error);
+    } finally {
+      if (this.mounted) this.reloading = false;
+    }
   }
 
   private async toggleActive(): Promise<void> {
@@ -394,12 +459,13 @@ export struct NativeAutomationSurface {
 
   private async loadHistory(more: boolean = false): Promise<void> {
     if (!this.selected.id || this.historyLoading) return;
+    const revision = ++this.historyRevision;
     this.historyLoading = true;
     this.actionError = '';
     try {
       const before = more ? this.history.nextBefore : '';
       const value = await this.admin.history(this.selected.id, before, 30);
-      if (!this.mounted) return;
+      if (!this.mounted || revision !== this.historyRevision) return;
       if (more) {
         const result = new NativeAutomationHistory();
         result.available = value.available;
@@ -413,9 +479,9 @@ export struct NativeAutomationSurface {
         this.history = value;
       }
     } catch (error) {
-      if (this.mounted) this.actionError = this.errorText(error as Error);
+      if (this.mounted && revision === this.historyRevision) this.actionError = this.errorText(error as Error);
     } finally {
-      if (this.mounted) this.historyLoading = false;
+      if (this.mounted && revision === this.historyRevision) this.historyLoading = false;
     }
   }
 
@@ -435,7 +501,7 @@ export struct NativeAutomationSurface {
   private pageHeader(title: string, actionLabel: string = '', action: () => void = (): void => {}) {
     Row({ space: 4 }) {
       NativeIconButton({
-        glyph: 'chevron-left-outline', label: '返回', tone: 'primary',
+        glyph: 'chevron-left-outline', label: '返回', tone: 'primary', controlId: 'automation-back',
         glyphSize: NativeDesign.glyphControlEmphasis, onPressed: (): void => { this.back(); }
       })
       Text(title).fontSize(NativeDesign.fontHeaderTitle).fontWeight(FontWeight.Medium).layoutWeight(1)
@@ -443,8 +509,12 @@ export struct NativeAutomationSurface {
       if (this.refreshing) LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline).color(this.accent())
       if (actionLabel) {
         Button(actionLabel, { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
-          .padding({ left: 12, right: 12 }).fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(NativeDesign.accentSurface(this.dark)).fontColor(this.accent()).onClick(action)
+          .id(this.page === 'editor' ? 'automation-save' : 'automation-edit')
+          .constraintSize({ minWidth: NativeDesign.hitTarget }).padding({ left: 6, right: 6 })
+          .fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium)
+          .backgroundColor(Color.Transparent).fontColor(this.accent())
+          .enabled(this.page === 'editor' ? this.canSave() : !this.actionBusy && !this.conflict && !this.reloading)
+          .onClick(action)
       }
     }.width('100%').height(NativeDesign.headerHeight)
   }
@@ -453,7 +523,7 @@ export struct NativeAutomationSurface {
   private searchField() {
     Row({ space: 8 }) {
       DSHIcon({ glyph: 'search-outline', glyphSize: NativeDesign.glyphControlEmphasis, color: this.tertiaryText() })
-      TextInput({ text: this.query, placeholder: '搜索任务' })
+      TextInput({ text: this.query, placeholder: '搜索任务' }).id('automation-search')
         .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontBody).padding(0)
         .backgroundColor(Color.Transparent).fontColor(this.primaryText())
         .placeholderColor(this.tertiaryText())
@@ -472,10 +542,10 @@ export struct NativeAutomationSurface {
 
   @Builder
   private filterButton(label: string, value: string) {
-    Button(label, { type: ButtonType.Normal }).layoutWeight(1).height(NativeDesign.hitTarget)
-      .fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
-      .backgroundColor(this.filter === value ? NativeDesign.accentSurface(this.dark) : Color.Transparent)
-      .fontColor(this.filter === value ? this.accent() : this.secondaryText())
+    Button({ type: ButtonType.Normal }) {
+      NativeActionLabel({ label: label, tone: this.filter === value ? 'tint' : 'secondary' })
+    }.layoutWeight(1).height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+      .id('automation-filter-' + value).accessibilityText(label + (this.filter === value ? '，已选' : ''))
       .onClick((): void => {
         NativeMotion.animate(this.getUIContext(), 'micro', (): void => { this.filter = value; });
       })
@@ -488,8 +558,7 @@ export struct NativeAutomationSurface {
       this.filterButton('已暂停', 'paused')
       this.filterButton('已结束', 'ended')
       this.filterButton('全部', 'all')
-    }.width('100%').height(NativeDesign.standardRow).padding(2).borderRadius(NativeDesign.radiusRow)
-      .backgroundColor(this.fieldSurface())
+    }.width('100%').height(NativeDesign.hitTarget)
   }
 
   @Builder
@@ -497,15 +566,20 @@ export struct NativeAutomationSurface {
     if (this.actionError || this.error) {
       Row({ space: 8 }) {
         DSHIcon({ glyph: 'warning-outline', glyphSize: NativeDesign.glyphControl, color: this.danger() })
-        Text(this.actionError || this.error).fontSize(NativeDesign.fontCaption).layoutWeight(1).maxLines(2)
+        Text(this.actionError || this.error).fontSize(NativeDesign.fontCompact).layoutWeight(1).maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor(this.danger())
-        Button(this.conflict ? '刷新' : '重试', { type: ButtonType.Normal }).height(NativeDesign.compactControl)
-          .fontSize(NativeDesign.fontCaption).backgroundColor(Color.Transparent).fontColor(this.accent())
+        Button(this.conflict ? '载入最新' : this.page === 'editor' ? '知道了' :
+          this.page === 'detail' ? '刷新' : '重试', { type: ButtonType.Normal })
+          .id('automation-recovery').height(NativeDesign.hitTarget).padding({ left: 8, right: 8 })
+          .fontSize(NativeDesign.fontCompact).backgroundColor(Color.Transparent).fontColor(this.accent())
+          .enabled(!this.reloading && !this.refreshing && !this.saving)
           .onClick((): void => {
-            if (this.conflict) this.reloadConflict();
+            if (this.conflict && this.page === 'editor') this.confirmDraftLoss(true);
+            else if (this.conflict) this.reloadConflict();
+            else if (this.page === 'editor') { this.actionError = ''; this.error = ''; }
             else if (this.page === 'root') this.refresh();
             else if (this.page === 'history') this.loadHistory(false);
-            else this.refresh(true);
+            else { this.actionError = ''; this.refresh(true); }
           })
       }.width('100%').constraintSize({ minHeight: NativeDesign.compactControl })
         .padding({ left: 10, right: 4, top: 5, bottom: 5 })
@@ -560,12 +634,17 @@ export struct NativeAutomationSurface {
   private emptyState() {
     Column({ space: 12 }) {
       DSHIcon({ glyph: 'plan-outline', glyphSize: NativeDesign.glyphEmpty, color: this.tertiaryText() })
-      Text(this.query ? '没有匹配的任务' : '还没有自动化任务')
+      Text(this.error && !this.catalog.items.length ? '暂时无法读取任务' :
+        this.query.trim() ? '没有匹配的任务' : this.catalog.items.length ? '当前状态下没有任务' : '还没有自动化任务')
         .fontSize(NativeDesign.fontBody).fontWeight(FontWeight.Medium).fontColor(this.primaryText())
-      if (!this.query) {
+      if (this.query.trim() || this.catalog.items.length) {
+        Button('查看全部任务', { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
+          .id('automation-reset').fontSize(NativeDesign.fontBody)
+          .backgroundColor(Color.Transparent).fontColor(this.accent())
+          .onClick((): void => { this.query = ''; this.filter = 'all'; })
+      } else if (!this.error) {
         Button('创建任务', { type: ButtonType.Normal }).height(NativeDesign.hitTarget)
-          .padding({ left: 16, right: 16 }).borderRadius(NativeDesign.radiusControl)
-          .backgroundColor(this.accent()).fontColor(NativeDesign.textInverse(this.dark))
+          .fontSize(NativeDesign.fontBody).backgroundColor(Color.Transparent).fontColor(this.accent())
           .onClick((): void => { this.openCreate(); })
       }
     }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
@@ -576,7 +655,7 @@ export struct NativeAutomationSurface {
     Column({ space: 8 }) {
       Row({ space: 4 }) {
         NativeIconButton({
-          glyph: 'chevron-left-outline', label: '返回', tone: 'primary',
+          glyph: 'chevron-left-outline', label: '返回', tone: 'primary', controlId: 'automation-back',
           glyphSize: NativeDesign.glyphControl, onPressed: (): void => { this.onClose(); }
         })
         Text('自动化任务').fontSize(NativeDesign.fontHeaderTitle).fontWeight(FontWeight.Medium)
@@ -615,8 +694,8 @@ export struct NativeAutomationSurface {
   private detailRow(title: string, value: string, icon: string = '') {
     Row({ space: 10 }) {
       if (icon) DSHIcon({ glyph: icon, glyphSize: NativeDesign.glyphCompact, color: this.tertiaryText() })
-      Text(title).fontSize(NativeDesign.fontCaption).fontColor(this.secondaryText()).width(72)
-      Text(value || '—').fontSize(NativeDesign.fontSection).layoutWeight(1).maxLines(2)
+      Text(title).fontSize(NativeDesign.fontCompact).fontColor(this.secondaryText()).width(72)
+      Text(value || '—').fontSize(NativeDesign.fontBody).layoutWeight(1).maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis }).textAlign(TextAlign.End)
         .fontColor(this.primaryText())
     }.width('100%').constraintSize({ minHeight: NativeDesign.compactRow })
@@ -626,7 +705,7 @@ export struct NativeAutomationSurface {
   @Builder
   private detailPage() {
     Column({ space: 8 }) {
-      this.pageHeader(this.selected.title, this.selected.status !== 'ended' ? '编辑' : '',
+      this.pageHeader('任务详情', this.selected.status !== 'ended' ? '编辑' : '',
         (): void => { this.openEditor(); })
       this.errorNotice()
       Scroll() {
@@ -643,35 +722,34 @@ export struct NativeAutomationSurface {
               Text(this.selected.title).fontSize(NativeDesign.fontHeaderTitle).fontWeight(FontWeight.Medium).maxLines(2)
                 .fontColor(this.primaryText())
               Text(nativeAutomationStatus(this.selected.status) + ' · ' +
-                nativeAutomationKind(this.selected.kind)).fontSize(NativeDesign.fontCaption).fontColor(this.secondaryText())
+                nativeAutomationKind(this.selected.kind)).fontSize(NativeDesign.fontSection).fontColor(this.secondaryText())
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
           }.width('100%').padding({ top: 4, bottom: 4 })
-          Row({ space: 8 }) {
-            Button(this.actionBusy === 'active' ? '处理中…' :
-              this.selected.status === 'active' ? '暂停' : '启用', { type: ButtonType.Normal })
-              .id('automation-active')
-              .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection)
-              .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-              .fontColor(this.primaryText()).enabled(!this.actionBusy && this.selected.status !== 'ended')
-              .onClick((): void => { this.toggleActive(); })
-            Button(this.actionBusy === 'run' ? '正在运行…' : '立即运行', { type: ButtonType.Normal })
-              .id('automation-run')
-              .layoutWeight(1).height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection)
-              .borderRadius(NativeDesign.radiusControl).backgroundColor(this.accent())
-              .fontColor(NativeDesign.textInverse(this.dark))
-              .enabled(!this.actionBusy && !this.selected.executionActive &&
-                this.selected.status !== 'ended')
-              .onClick((): void => { this.runNow(); })
-          }.width('100%')
+          if (this.selected.status !== 'ended') {
+            Row({ space: 8 }) {
+              Button({ type: ButtonType.Normal }) {
+                NativeActionLabel({ label: this.actionBusy === 'active' ? '处理中…' :
+                  this.selected.status === 'active' ? '暂停' : '启用', tone: 'secondary' })
+              }.id('automation-active').height(NativeDesign.hitTarget).padding(0)
+                .backgroundColor(Color.Transparent).enabled(!this.actionBusy && !this.reloading && !this.conflict)
+                .onClick((): void => { this.toggleActive(); })
+              Button({ type: ButtonType.Normal }) {
+                NativeActionLabel({ label: this.actionBusy === 'run' || this.selected.executionActive ?
+                  '正在运行…' : '立即运行', tone: 'primary' })
+              }.id('automation-run').height(NativeDesign.hitTarget).padding(0).backgroundColor(Color.Transparent)
+                .enabled(!this.actionBusy && !this.selected.executionActive && !this.reloading && !this.conflict)
+                .onClick((): void => { this.runNow(); })
+            }.width('100%').justifyContent(FlexAlign.End)
+          }
           Column() {
             this.detailRow('规则', nativeAutomationRule(this.selected))
             Divider().strokeWidth(0.5).color(this.dividerColor())
-            this.detailRow('下次', nativeAutomationTimestamp(this.selected.scheduledAt))
+            this.detailRow('下次执行', this.selected.status === 'active' ? nativeAutomationTimestamp(this.selected.scheduledAt) : nativeAutomationStatus(this.selected.status))
             Divider().strokeWidth(0.5).color(this.dividerColor())
             this.detailRow('目标', nativeAutomationTarget(this.selected))
             if (this.selected.timeZone) {
               Divider().strokeWidth(0.5).color(this.dividerColor())
-              this.detailRow('时区', this.selected.timeZone)
+              this.detailRow('规则时区', this.selected.timeZone)
             }
             if (this.selected.lastDeliveryAt) {
               Divider().strokeWidth(0.5).color(this.dividerColor())
@@ -679,9 +757,10 @@ export struct NativeAutomationSurface {
             }
           }.width('100%').borderRadius(NativeDesign.radiusGroup)
             .border({ width: 0.5, color: this.lineColor() })
-          Text('任务指令').fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium).fontColor(this.secondaryText())
+          Text(this.selected.promptTruncated ? '任务指令 · 仅显示预览' : '任务指令').fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium).fontColor(this.secondaryText())
             .width('100%').padding({ left: 4 })
-          Text(this.selected.prompt).fontSize(NativeDesign.fontCompact).lineHeight(20).width('100%')
+          Text(this.selected.promptTruncated ? this.selected.prompt.slice(0, 300) + '…' : this.selected.prompt)
+            .fontSize(NativeDesign.fontBody).lineHeight('22fp').width('100%')
             .fontColor(this.primaryText()).padding(12).borderRadius(NativeDesign.radiusRow)
             .backgroundColor(this.fieldSurface())
           Button({ type: ButtonType.Normal }) {
@@ -697,13 +776,15 @@ export struct NativeAutomationSurface {
                 .rotate({ angle: 180 })
             }.width('100%').padding({ left: 12, right: 12 })
           }.width('100%').height(NativeDesign.doubleLineRow).borderRadius(NativeDesign.radiusRow)
-            .backgroundColor(this.fieldSurface()).onClick((): void => { this.openHistory(); })
-          Button('删除任务', { type: ButtonType.Normal }).width('100%').id('automation-delete')
+            .backgroundColor(this.fieldSurface()).enabled(!this.actionBusy && !this.reloading && !this.conflict)
+            .onClick((): void => { this.openHistory(); })
+          Button('删除任务', { type: ButtonType.Normal }).alignSelf(ItemAlign.Center).id('automation-delete')
             .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontSection).borderRadius(NativeDesign.radiusControl)
-            .backgroundColor(NativeDesign.dangerSurface(this.dark)).fontColor(this.danger())
-            .enabled(!this.actionBusy).onClick((): void => { this.confirmDelete(); })
+            .backgroundColor(Color.Transparent).fontColor(this.danger())
+            .enabled(!this.actionBusy && !this.conflict && !this.reloading).onClick((): void => { this.confirmDelete(); })
         }.width('100%').padding({ bottom: 16 }).alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).width('100%').align(Alignment.Top).scrollBar(BarState.Auto)
+      }.layoutWeight(1).width('calc(100% + ' + NativeDesign.pageInset + 'vp)')
+        .padding({ right: NativeDesign.pageInset }).align(Alignment.Top).scrollBar(BarState.Auto)
     }.padding({ left: NativeDesign.pageInset, right: NativeDesign.pageInset,
       top: this.safeTop + 4, bottom: this.safeBottom + 8 })
       .width('100%').height('100%').backgroundColor(this.baseSurface())
@@ -712,169 +793,201 @@ export struct NativeAutomationSurface {
 
   @Builder
   private fieldLabel(value: string) {
-    Text(value).fontSize(NativeDesign.fontCaption).fontWeight(FontWeight.Medium).width('100%')
-      .fontColor(this.secondaryText()).padding({ left: 4 })
+    Text(value).fontSize(NativeDesign.fontCompact).fontWeight(FontWeight.Medium)
+      .fontColor(this.secondaryText()).width('100%')
   }
 
   @Builder
-  private choiceChip(label: string, value: string, current: string, action: (value: string) => void) {
-    Button(label, { type: ButtonType.Normal }).height(NativeDesign.compactChip).padding({ left: 9, right: 9 })
-      .fontSize(NativeDesign.fontCaption).borderRadius(NativeDesign.radiusControl)
-      .backgroundColor(current === value ? NativeDesign.accentSurface(this.dark) : this.fieldSurface())
-      .fontColor(current === value ? this.accent() : this.secondaryText())
-      .margin({ right: 6, bottom: 6 })
-      .clip(true)
-      .onClick((): void => { action(value); })
+  private groupTitle(label: string, glyph: string) {
+    Row({ space: 7 }) {
+      DSHIcon({ glyph: glyph, glyphSize: NativeDesign.glyphControl, color: this.accent() })
+      Text(label).fontSize(NativeDesign.fontCompactTitle).fontWeight(FontWeight.Medium)
+        .fontColor(this.primaryText())
+    }.width('100%').padding({ left: 4, top: 8 })
+  }
+
+  @Builder
+  private inputRow(label: string, value: string, hint: string, control: string,
+    update: (text: string) => void, available: boolean = true) {
+    Row({ space: 8 }) {
+      Text(label).fontSize(NativeDesign.fontCompact).fontColor(this.secondaryText()).width(76)
+      TextInput({ text: value, placeholder: hint })
+        .id(control).layoutWeight(1).height(NativeDesign.standardRow)
+        .accessibilityText(label).fontSize(NativeDesign.fontBody)
+        .type(control === 'automation-interval' ? InputType.Number : InputType.Normal)
+        .padding(0).borderRadius(0).backgroundColor(Color.Transparent)
+        .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
+        .enabled(available).onChange(update)
+    }.width('100%').padding({ left: 14, right: 14 })
+  }
+
+  @Builder
+  private ruleChoice(kind: string) {
+    Button({ type: ButtonType.Normal }) {
+      Row() {
+        Text(nativeAutomationKind(kind)).fontSize(NativeDesign.fontBody).layoutWeight(1)
+          .fontColor(this.formKind === kind ? this.accent() : this.primaryText())
+        if (this.formKind === kind) {
+          DSHIcon({ glyph: 'check-outline', glyphSize: NativeDesign.glyphControl, color: this.accent() })
+        }
+      }.width('100%')
+    }.id('automation-rule-' + kind).width('100%').height(NativeDesign.hitTarget)
+      .borderRadius(NativeDesign.radiusControl).padding({ left: 14, right: 14 })
+      .backgroundColor(this.formKind === kind ? NativeDesign.accentSurface(this.dark) : Color.Transparent)
+      .accessibilityText(nativeAutomationKind(kind) + (this.formKind === kind ? '，已选' : ''))
+      .onClick((): void => { this.formKind = kind; this.choosingRule = false; })
   }
 
   @Builder
   private timingFields() {
-    if (this.formKind === 'after' || this.formKind === 'every') {
-      TextInput({ text: this.formInterval, placeholder: '间隔分钟' })
-        .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact).type(InputType.Number)
-        .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-        .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-        .onChange((value: string): void => { this.formInterval = value; })
-    } else if (this.formKind === 'daily' || this.formKind === 'weekly') {
-      TextInput({ text: this.formTime, placeholder: '09:00' })
-        .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-        .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-        .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-        .onChange((value: string): void => { this.formTime = value; })
-      if (this.formKind === 'weekly') {
-        Row({ space: 4 }) {
-          ForEach([1, 2, 3, 4, 5, 6, 7], (day: number) => {
-            Button(['一', '二', '三', '四', '五', '六', '日'][day - 1], { type: ButtonType.Normal })
-              .layoutWeight(1).height(NativeDesign.compactHitTarget)
-              .fontSize(NativeDesign.fontCaption).borderRadius(NativeDesign.radiusCompact)
-              .backgroundColor(this.formWeekdays.includes(day) ?
-                NativeDesign.accentSurface(this.dark) : this.fieldSurface())
-              .fontColor(this.formWeekdays.includes(day) ? this.accent() : this.secondaryText())
-              .onClick((): void => { this.toggleWeekday(day); })
-          }, (day: number) => day.toString())
-        }.width('100%')
-      }
-    } else if (this.formKind === 'cron') {
-      TextInput({ text: this.formExpression, placeholder: '0 9 * * *' })
-        .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-        .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-        .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-        .onChange((value: string): void => { this.formExpression = value; })
-    } else if (this.formKind === 'at') {
+    Button({ type: ButtonType.Normal }) {
       Row({ space: 8 }) {
-        TextInput({ text: this.formAtDate, placeholder: 'YYYY-MM-DD' })
-          .layoutWeight(1).height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-          .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-          .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-          .onChange((value: string): void => { this.formAtDate = value; })
-        TextInput({ text: this.formAtTime, placeholder: '09:00:00' })
-          .width(112).height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-          .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-          .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-          .onChange((value: string): void => { this.formAtTime = value; })
+        Text('执行方式').fontSize(NativeDesign.fontCompact).fontColor(this.secondaryText()).width(76)
+        Text(nativeAutomationKind(this.formKind)).fontSize(NativeDesign.fontBody).layoutWeight(1)
+          .fontWeight(FontWeight.Medium).fontColor(this.accent())
+        DSHIcon({ glyph: this.choosingRule ? 'chevron-up-outline' : 'chevron-down-outline',
+          glyphSize: NativeDesign.glyphCompact, color: this.secondaryText() })
       }.width('100%')
-    } else if (this.formKind === 'rrule') {
-      TextArea({ text: this.formRRule, placeholder: 'RRULE' }).width('100%').height(88).fontSize(NativeDesign.fontSection)
-        .padding(10).borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-        .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-        .onChange((value: string): void => { this.formRRule = value; })
-    }
-    if (this.formKind !== 'rrule') {
-      TextInput({ text: this.formTimeZone, placeholder: 'Asia/Shanghai' })
-        .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-        .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-        .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-        .onChange((value: string): void => { this.formTimeZone = value; })
+    }.id('automation-rule-picker').width('100%').height(NativeDesign.standardRow)
+      .padding({ left: 14, right: 14 }).backgroundColor(Color.Transparent).borderRadius(0)
+      .accessibilityText('执行方式，' + nativeAutomationKind(this.formKind) + (this.choosingRule ? '，收起' : '，展开'))
+      .onClick((): void => { this.choosingRule = !this.choosingRule; })
+    Divider().strokeWidth(0.5).color(this.dividerColor()).margin({ left: 14 })
+    if (this.choosingRule) {
+      Column() {
+        ForEach(['after', 'at', 'every', 'daily', 'weekly', 'cron', 'rrule'], (kind: string) => {
+          this.ruleChoice(kind)
+        }, (kind: string) => kind)
+      }.width('100%').padding(6)
+    } else {
+      if (this.formKind === 'after' || this.formKind === 'every') {
+        this.inputRow(this.formKind === 'after' ? '延迟 (分钟)' : '间隔 (分钟)', this.formInterval, '正整数',
+          'automation-interval', (value: string): void => { this.formInterval = value; })
+        if (this.intervalSeconds % 60 !== 0 && this.formInterval === this.intervalInitial) {
+          Text('原计划为 ' + this.intervalSeconds + ' 秒，未改动时保留精确秒数。')
+            .fontSize(NativeDesign.fontSection).fontColor(this.secondaryText())
+            .width('100%').padding({ left: 14, right: 14, bottom: 12 })
+        }
+      } else if (this.formKind === 'daily' || this.formKind === 'weekly') {
+        this.inputRow('时间', this.formTime, '09:00', 'automation-time',
+          (value: string): void => { this.formTime = value; })
+        if (this.formKind === 'weekly') {
+          Row({ space: 3 }) {
+            ForEach([1, 2, 3, 4, 5, 6, 7], (day: number) => {
+              Button(['一', '二', '三', '四', '五', '六', '日'][day - 1], { type: ButtonType.Normal })
+                .layoutWeight(1).height(NativeDesign.hitTarget).padding(0).id('automation-day-' + day)
+                .fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
+                .backgroundColor(this.formWeekdays.includes(day) ? NativeDesign.accentSurface(this.dark) : this.fieldSurface())
+                .fontColor(this.formWeekdays.includes(day) ? this.accent() : this.secondaryText())
+                .accessibilityText('周' + '一二三四五六日'.charAt(day - 1) + (this.formWeekdays.includes(day) ? '，已选' : ''))
+                .onClick((): void => { this.toggleWeekday(day); })
+            }, (day: number) => day.toString())
+          }.width('100%').padding({ left: 10, right: 10, bottom: 10 })
+        }
+      } else if (this.formKind === 'cron') {
+        this.inputRow('Cron', this.formExpression, '0 9 * * *', 'automation-cron',
+          (value: string): void => { this.formExpression = value; })
+      } else if (this.formKind === 'at') {
+        this.inputRow('日期', this.formAtDate, 'YYYY-MM-DD', 'automation-date',
+          (value: string): void => { this.formAtDate = value; })
+        Divider().strokeWidth(0.5).color(this.dividerColor()).margin({ left: 14 })
+        this.inputRow('时间', this.formAtTime, '09:00:00', 'automation-at-time',
+          (value: string): void => { this.formAtTime = value; })
+      } else if (this.formKind === 'rrule') {
+        Column({ space: 6 }) {
+          this.fieldLabel('RRULE')
+          TextArea({ text: this.formRRule, placeholder: 'FREQ=DAILY' }).width('100%').height(88)
+            .fontSize(NativeDesign.fontCompact).padding(10).borderRadius(NativeDesign.radiusControl)
+            .backgroundColor(this.fieldSurface()).fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
+            .onChange((value: string): void => { this.formRRule = value; })
+        }.padding(14).width('100%')
+      }
+      if (['daily', 'weekly', 'at', 'cron'].includes(this.formKind)) {
+        Divider().strokeWidth(0.5).color(this.dividerColor()).margin({ left: 14 })
+        this.inputRow('时区', this.formTimeZone, 'Asia/Shanghai', 'automation-timezone',
+          (value: string): void => { this.formTimeZone = value; })
+      }
     }
   }
 
   @Builder
+  private targetChoice(label: string, kind: string) {
+    Button({ type: ButtonType.Normal }) {
+      NativeActionLabel({ label: label, tone: this.formTargetKind === kind ? 'tint' : 'secondary' })
+    }.layoutWeight(1).height(NativeDesign.hitTarget)
+      .id('automation-target-' + kind).padding(0).backgroundColor(Color.Transparent)
+      .accessibilityText(label + (this.formTargetKind === kind ? '，已选' : ''))
+      .onClick((): void => { this.formTargetKind = kind; })
+  }
+
+  @Builder
   private editorPage() {
-    Column({ space: 10 }) {
+    Column({ space: 8 }) {
       this.pageHeader(this.editing ? '编辑任务' : '新建任务',
         this.saving ? '保存中…' : '保存', (): void => { this.save(); })
       this.errorNotice()
+      if (!this.conflict && !this.choosingRule && this.formIssue()) {
+        Text(this.formIssue()).id('automation-validation').fontSize(NativeDesign.fontCompact)
+          .fontColor(this.secondaryText()).width('100%').padding({ left: 4, bottom: 4 })
+      }
       Scroll() {
-        Column({ space: 8 }) {
-          this.fieldLabel('名称')
-          TextInput({ text: this.formTitle, placeholder: '任务名称' })
-            .id('automation-title')
-            .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-            .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-            .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-            .onChange((value: string): void => { this.formTitle = value; })
-          this.fieldLabel(this.selected.promptTruncated ? '指令过长，仅预览，请在主机上修改' : '指令')
-          TextArea({ text: this.formPrompt, placeholder: '发送给智能体的任务指令' })
-            .id('automation-prompt')
-            .enabled(!this.selected.promptTruncated)
-            .width('100%').height(120).fontSize(NativeDesign.fontCompact).padding(10)
-            .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-            .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-            .onChange((value: string): void => { this.formPrompt = value; })
-          this.fieldLabel('时间')
-          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-            this.choiceChip('稍后一次', 'after', this.formKind,
-              (value: string): void => { this.formKind = value; })
-            this.choiceChip('固定间隔', 'every', this.formKind,
-              (value: string): void => { this.formKind = value; })
-            this.choiceChip('每天', 'daily', this.formKind,
-              (value: string): void => { this.formKind = value; })
-            this.choiceChip('每周', 'weekly', this.formKind,
-              (value: string): void => { this.formKind = value; })
-            this.choiceChip('Cron', 'cron', this.formKind,
-              (value: string): void => { this.formKind = value; })
-            this.choiceChip('指定时间', 'at', this.formKind,
-              (value: string): void => { this.formKind = value; })
-            this.choiceChip('RRULE', 'rrule', this.formKind,
-              (value: string): void => { this.formKind = value; })
-          }.width('100%').constraintSize({ minHeight: NativeDesign.compactRow })
-          this.timingFields()
-          this.fieldLabel('目标')
-          Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-            this.choiceChip('新会话', 'new', this.formTargetKind,
-              (value: string): void => { this.formTargetKind = value; })
-            this.choiceChip('创建后复用', 'new_once', this.formTargetKind,
-              (value: string): void => { this.formTargetKind = value; })
-            this.choiceChip('已有会话', 'session', this.formTargetKind,
-              (value: string): void => { this.formTargetKind = value; })
-          }.width('100%').constraintSize({ minHeight: NativeDesign.compactRow })
-          if (this.formTargetKind === 'session') {
-            TextInput({ text: this.formSessionId, placeholder: '会话 ID' })
-              .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-              .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-              .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-              .onChange((value: string): void => { this.formSessionId = value; })
-          } else {
-            TextInput({ text: this.formWorkspaceId, placeholder: '项目 ID · 与工作目录二选一' })
-              .id('automation-workspace-id')
-              .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-              .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-              .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-              .enabled(this.formCwd.trim().length === 0)
-              .onChange((value: string): void => { this.formWorkspaceId = value; })
-            TextInput({ text: this.formCwd, placeholder: '工作目录 · 默认' })
-              .enabled(this.formWorkspaceId.trim().length === 0)
-              .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-              .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-              .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-              .onChange((value: string): void => { this.formCwd = value; })
-            TextInput({ text: this.formPreset, placeholder: '智能体预设 · 默认' })
-              .width('100%').height(NativeDesign.standardRow).fontSize(NativeDesign.fontCompact)
-              .borderRadius(NativeDesign.radiusControl).backgroundColor(this.fieldSurface())
-              .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
-              .onChange((value: string): void => { this.formPreset = value; })
+        Column({ space: 10 }) {
+          this.groupTitle('任务内容', 'plan-outline')
+          Column() {
+            this.inputRow('名称', this.formTitle, '为任务命名', 'automation-title',
+              (value: string): void => { this.formTitle = value; })
+            Divider().strokeWidth(0.5).color(this.dividerColor()).margin({ left: 14 })
+            Column({ space: 8 }) {
+              this.fieldLabel(this.selected.promptTruncated ? '指令预览 · 完整指令请在主机上修改' : '指令')
+              if (this.selected.promptTruncated) {
+                Text(this.formPrompt.slice(0, 300)).fontSize(NativeDesign.fontBody).lineHeight('21fp')
+                  .maxLines(3).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+                  .fontColor(this.primaryText())
+              } else {
+                TextArea({ text: this.formPrompt, placeholder: '描述智能体需要完成的任务' })
+                  .id('automation-prompt').width('100%').height(84).fontSize(NativeDesign.fontBody)
+                  .padding(0).borderRadius(0).backgroundColor(Color.Transparent)
+                  .fontColor(this.primaryText()).placeholderColor(this.tertiaryText())
+                  .onChange((value: string): void => { this.formPrompt = value; })
+              }
+            }.width('100%').padding(14)
+          }.width('100%').borderRadius(NativeDesign.radiusGroup).backgroundColor(this.raisedSurface()).clip(true)
+          this.groupTitle('执行时间', 'clock-outline')
+          Column() {
+            this.timingFields()
+          }.width('100%').borderRadius(NativeDesign.radiusGroup).backgroundColor(this.raisedSurface()).clip(true)
+          this.groupTitle('投递目标', 'new-chat-outline')
+          Column() {
+            Row({ space: 2 }) {
+              this.targetChoice('每次新建', 'new')
+              this.targetChoice('新建后复用', 'new_once')
+              this.targetChoice('已有会话', 'session')
+            }.width('100%').padding(6)
+            if (this.formTargetKind === 'session') {
+              this.inputRow('会话 ID', this.formSessionId, '输入目标会话 ID', 'automation-session-id',
+                (value: string): void => { this.formSessionId = value; })
+            } else {
+              this.inputRow('项目 ID', this.formWorkspaceId, this.formCwd.trim() ? '已指定工作目录' : '可选',
+                'automation-workspace-id', (value: string): void => { this.formWorkspaceId = value; }, !this.formCwd.trim())
+              Divider().strokeWidth(0.5).color(this.dividerColor()).margin({ left: 14 })
+              this.inputRow('工作目录', this.formCwd, this.formWorkspaceId.trim() ? '使用项目目录' : '默认目录',
+                'automation-cwd', (value: string): void => { this.formCwd = value; }, !this.formWorkspaceId.trim())
+              Divider().strokeWidth(0.5).color(this.dividerColor()).margin({ left: 14 })
+              this.inputRow('智能体预设', this.formPreset, '默认预设', 'automation-preset',
+                (value: string): void => { this.formPreset = value; })
+            }
+          }.width('100%').borderRadius(NativeDesign.radiusGroup).backgroundColor(this.raisedSurface()).clip(true)
+          if (this.formTargetKind !== 'session') {
+            Text('项目 ID 和工作目录最多填写一项。均留空时使用默认目录。')
+              .fontSize(NativeDesign.fontSection).fontColor(this.secondaryText()).width('100%').padding({ left: 4, right: 4 })
           }
-          Button(this.saving ? '保存中…' : '保存任务', { type: ButtonType.Normal }).width('100%')
-            .id('automation-save')
-            .height(NativeDesign.hitTarget).fontSize(NativeDesign.fontCompact).borderRadius(NativeDesign.radiusControl)
-            .backgroundColor(this.accent()).fontColor(NativeDesign.textInverse(this.dark))
-            .enabled(!this.saving && this.formValid() && !this.conflict)
-            .onClick((): void => { this.save(); })
         }.width('100%').padding({ bottom: 20 }).alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).width('100%').align(Alignment.Top).scrollBar(BarState.Auto)
+          .enabled(!this.saving && !this.reloading)
+      }.layoutWeight(1).width('calc(100% + ' + NativeDesign.pageInset + 'vp)')
+        .padding({ right: NativeDesign.pageInset }).align(Alignment.Top).scrollBar(BarState.Auto)
     }.padding({ left: NativeDesign.pageInset, right: NativeDesign.pageInset,
       top: this.safeTop + 4, bottom: this.safeBottom + 8 })
-      .width('100%').height('100%').backgroundColor(this.baseSurface())
+      .width('100%').height('100%').backgroundColor(NativeDesign.subtleSurface(this.dark))
       .transition(NativeMotion.navigationTransition(this.navigationDirection))
   }
 
