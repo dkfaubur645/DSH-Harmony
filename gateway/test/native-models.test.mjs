@@ -3411,7 +3411,10 @@ test('composer source contract uses flexible model width, natural dock height an
   const modelSource=readFileSync(new URL('../../harmony/entry/src/main/ets/services/NativeSessionModel.ets', import.meta.url),'utf8');
   const clientSource=readFileSync(new URL('../../harmony/entry/src/main/ets/services/NativeHarnessClient.ets', import.meta.url),'utf8');
   assert.match(source,/enableArrow:\s*false/);
-  assert.match(source,/Text\(this\.modelCaption\)[^\n]*layoutWeight\(1\)/);
+  assert.match(source,/Text\(this\.modelCaption\)[^\n]*maxLines\(1\)[^\n]*layoutWeight\(1\)/);
+  assert.match(source,/composerIcon\(glyph: string, busy: boolean, primary: boolean\)[\s\S]{0,850}NativeDesign\.composerActionFace/);
+  const composerHitRegions=source.match(/\.responseRegion\(\{ x: 0, y: -2, width: NativeDesign\.composerAction, height: NativeDesign\.hitTarget \}\)/g)||[];
+  assert.equal(composerHitRegions.length,5);
   assert.match(source,/accessibilityText\(this\.attaching \? '读取中' : '添加图片'\)/);
   assert.match(source,/accessibilityText\('添加文件'\)[\s\S]{0,180}onClick\(\(\)\s*=>\s*\{\s*this\.attachFiles\(\);/);
   assert.doesNotMatch(source,/accessibilityText\('更多附件'\)\s*[\s\S]{0,120}\.onClick\(this\.onCompatibility\)/);

@@ -56,15 +56,15 @@ def verify(root, density):
         check(right, chat["workspace-utility-more"][2], "composer right alignment")
         for key in ("permission-chip", "composer-send"):
             x, y, r, b = chat[key]
-            check(r - x, 44, key)
-            check(b - y, 44, key)
+            check(r - x, 40, key)
+            check(b - y, 40, key)
         for state, screen, key, height in (
             ("interaction-approval", "conversation", "approval-allow-once", 44),
             ("interaction-approval", "conversation", "approval-reject", 44),
             ("interaction-question", "conversation", "question-skip", 44),
             ("interaction-question", "conversation", "question-submit", 44),
             ("dock-queue-many", "conversation", "queue-expand", 44),
-            ("live-change", "conversation", "composer-stop", 44),
+            ("live-change", "conversation", "composer-stop", 40),
             ("completed", "settings", "settings-open-dsh", 48),
             ("completed", "browser", "file-entry-docs", 48),
             ("document-preview", "preview", "document-close", 44),

@@ -18,6 +18,8 @@ test('semantic design source owns colors, geometry, typography and icon tones', 
   }
   assert.match(source, /static hitTarget: number = 44/);
   assert.match(source, /static visualIconContainer: number = 36/);
+  assert.match(source, /static composerAction: number = 40/);
+  assert.match(source, /static composerActionFace: number = 32/);
   assert.match(source, /static compactRow: number = 44/);
   assert.match(source, /static standardRow: number = 48/);
   assert.match(source, /static pickerRow: number = 44/);

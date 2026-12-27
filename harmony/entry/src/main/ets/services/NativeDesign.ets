@@ -164,6 +164,8 @@ export class NativeDesign {
   static compactControl: number = 32;
   static compactChip: number = 28;
   static visualIconContainer: number = 36;
+  static composerAction: number = 40;
+  static composerActionFace: number = 32;
   static compactRow: number = 44;
   static standardRow: number = 48;
   static pickerRow: number = 44;

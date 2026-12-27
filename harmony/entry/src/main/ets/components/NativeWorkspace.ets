@@ -1873,16 +1873,17 @@ export struct NativeWorkspace {
         Stack({ alignContent: Alignment.Center }) {
           DSHIcon({
             glyph: nativePermissionIcon(this.permissionSelection?.currentValue || ''),
-            glyphSize: NativeDesign.glyphControlEmphasis,
+            glyphSize: NativeDesign.glyphControl,
             color: this.permissionTone()
           })
-        }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
+        }.width(NativeDesign.composerActionFace).height(NativeDesign.composerActionFace)
           .id('permission-current-' + (this.permissionSelection?.currentValue || 'unknown'))
       }
-    }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget)
-      .padding(0)
-      .borderRadius(NativeDesign.hitTarget / 2)
+    }.width(NativeDesign.composerAction).height(NativeDesign.composerAction)
+      .padding(4)
+      .borderRadius(NativeDesign.composerAction / 2)
       .backgroundColor(Color.Transparent)
+      .responseRegion({ x: 0, y: -2, width: NativeDesign.composerAction, height: NativeDesign.hitTarget })
       .stateEffect(true)
       .id('permission-chip')
       .enabled(!this.permissionBusyValue)
@@ -3786,11 +3787,11 @@ export struct NativeWorkspace {
         LoadingProgress().width(NativeDesign.spinnerInline).height(NativeDesign.spinnerInline)
           .color(primary ? NativeDesign.textInverse(this.dark) : this.primaryText())
       } else {
-        DSHIcon({ glyph: glyph, glyphSize: NativeDesign.glyphControlEmphasis,
+        DSHIcon({ glyph: glyph, glyphSize: NativeDesign.glyphControl,
           color: primary ? NativeDesign.textInverse(this.dark) : this.primaryText() })
       }
-    }.width(NativeDesign.visualIconContainer).height(NativeDesign.visualIconContainer)
-      .borderRadius(NativeDesign.visualIconContainer / 2)
+    }.width(NativeDesign.composerActionFace).height(NativeDesign.composerActionFace)
+      .borderRadius(NativeDesign.composerActionFace / 2)
       .backgroundColor(primary ? NativeDesign.accentStrong(this.dark) : this.fieldSurface())
   }
 
@@ -3807,7 +3808,7 @@ export struct NativeWorkspace {
       Row() {
         Button({ type: ButtonType.Normal }) {
           Row() {
-            Text(this.modelCaption).fontSize(NativeDesign.fontSection).maxLines(2).layoutWeight(1)
+            Text(this.modelCaption).fontSize(NativeDesign.fontSection).maxLines(1).layoutWeight(1)
               .fontColor(this.secondaryText())
               .textOverflow({ overflow: TextOverflow.Ellipsis })
           }.width('100%')
@@ -3827,22 +3828,25 @@ export struct NativeWorkspace {
         if (this.activeAddress.kind !== 'subagent') {
           Button({ type: ButtonType.Normal }) {
             this.composerIcon('image-outline', this.attaching, false)
-          }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget).padding(4)
-            .borderRadius(NativeDesign.hitTarget / 2).backgroundColor(Color.Transparent)
+          }.width(NativeDesign.composerAction).height(NativeDesign.composerAction).padding(4)
+            .borderRadius(NativeDesign.composerAction / 2).backgroundColor(Color.Transparent)
+            .responseRegion({ x: 0, y: -2, width: NativeDesign.composerAction, height: NativeDesign.hitTarget })
             .accessibilityText(this.attaching ? '读取中' : '添加图片')
             .enabled(!this.attaching && !this.sending).onClick(() => { this.attachImages(); })
           Button({ type: ButtonType.Normal }) {
             this.composerIcon('file-outline', false, false)
-          }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget).padding(4)
-            .borderRadius(NativeDesign.hitTarget / 2).backgroundColor(Color.Transparent)
+          }.width(NativeDesign.composerAction).height(NativeDesign.composerAction).padding(4)
+            .borderRadius(NativeDesign.composerAction / 2).backgroundColor(Color.Transparent)
+            .responseRegion({ x: 0, y: -2, width: NativeDesign.composerAction, height: NativeDesign.hitTarget })
             .accessibilityText('添加文件')
             .enabled(!this.attaching && !this.sending).onClick(() => { this.attachFiles(); })
         }
         if (this.running && !this.sending && !this.draft.trim() && !this.attachments.length) {
           Button({ type: ButtonType.Normal }) {
             this.composerIcon('stop-fill', false, true)
-          }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget).padding(4)
-            .borderRadius(NativeDesign.hitTarget / 2).backgroundColor(Color.Transparent)
+          }.width(NativeDesign.composerAction).height(NativeDesign.composerAction).padding(4)
+            .borderRadius(NativeDesign.composerAction / 2).backgroundColor(Color.Transparent)
+            .responseRegion({ x: 0, y: -2, width: NativeDesign.composerAction, height: NativeDesign.hitTarget })
             .id('composer-stop').accessibilityText('停止任务')
             .onClick(() => {
               this.client.cancel(this.selected,
@@ -3852,10 +3856,11 @@ export struct NativeWorkspace {
         } else {
           Button({ type: ButtonType.Normal }) {
             this.composerIcon('send-arrow', this.sending, true)
-          }.width(NativeDesign.hitTarget).height(NativeDesign.hitTarget).padding(4)
-            .borderRadius(NativeDesign.hitTarget / 2).backgroundColor(Color.Transparent)
+          }.width(NativeDesign.composerAction).height(NativeDesign.composerAction).padding(4)
+            .borderRadius(NativeDesign.composerAction / 2).backgroundColor(Color.Transparent)
             .id('composer-send').enabled(this.composerCanSend())
             .opacity(this.composerCanSend() ? 1 : 0.4)
+            .responseRegion({ x: 0, y: -2, width: NativeDesign.composerAction, height: NativeDesign.hitTarget })
             .accessibilityText(this.sending ? '发送中' : '发送')
             .onClick(() => { this.followTail = true; this.send(); })
         }
