@@ -63,6 +63,25 @@ test('highlights use the cropped viewport and stay inside both theme images', ()
   }
 });
 
+test('the homepage introduces the native app before the tour and links its community release', () => {
+  const home = html.slice(html.indexOf('<main'), html.indexOf('id="product"'));
+  assert.equal(html.match(/<h1\b/g)?.length, 1);
+  const title = home.match(/<h1\b[^>]*>(.*?)<\/h1>/s)?.[1];
+  assert.equal(title?.replace(/<[^>]+>/g, ''), 'DSH Harmony');
+  assert.match(home, /DeepSeek Harness 的 HarmonyOS 原生客户端/);
+  assert.match(home, /Native HarmonyOS client for DeepSeek Harness/);
+  assert.match(home, /href="#product"/);
+  assert.match(home, /href="https:\/\/github\.com\/stlin256\/DSH-Harmony\/releases"/);
+  const [, illustration] = home.match(/<img src="(assets\/[^"]+\.svg)"/);
+  assert.match(readFileSync(new URL(illustration, site), 'utf8'), /<svg\b/);
+  const app = readFileSync(new URL('../harmony/AppScope/app.json5', site), 'utf8');
+  const [, version] = app.match(/"versionName"\s*:\s*"([^"]+)"/);
+  assert.ok(home.includes(`href="https://github.com/stlin256/DSH-Harmony/releases/tag/v${version}"`));
+  assert.ok(home.includes(`v${version}`));
+  const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  for (const section of ['top', 'product', 'start']) assert.ok(header.includes(`href="#${section}"`));
+});
+
 test('the static landing page keeps the first scene, public anchors and install instructions', () => {
   assert.ok(html.includes(`src="${imagePath(scenes[0], 'light')}"`));
   assert.ok(html.includes(scenes[0].title[0]));

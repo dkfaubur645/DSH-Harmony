@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 500" fill="none">
+  <defs>
+    <!-- Project the original 192px app icon onto the three parallel planes. -->
+    <rect id="plane" width="192" height="192" rx="48" transform="matrix(1.23 .67 -1.23 .67 320 29)"/>
+    <linearGradient id="blue" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#78acff"/>
+      <stop offset=".5" stop-color="#457ef6"/>
+      <stop offset="1" stop-color="#2555d7"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#3568e3"/>
+      <stop offset=".1" stop-color="#2556ce"/>
+      <stop offset=".42" stop-color="#2047bc"/>
+      <stop offset=".5" stop-color="#173ba5"/>
+      <stop offset=".58" stop-color="#103397"/>
+      <stop offset=".9" stop-color="#173fae"/>
+      <stop offset="1" stop-color="#2454cf"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="1" y2=".9">
+      <stop stop-color="#f2faff"/>
+      <stop offset=".57" stop-color="#c1d9ff"/>
+      <stop offset="1" stop-color="#ecf4ff"/>
+    </linearGradient>
+    <linearGradient id="rim">
+      <stop stop-color="#e3f2ff"/>
+      <stop offset=".07" stop-color="#b4cefc"/>
+      <stop offset=".43" stop-color="#abc8ff"/>
+      <stop offset=".5" stop-color="#daeaff"/>
+      <stop offset=".6" stop-color="#87aaf0"/>
+      <stop offset=".94" stop-color="#97b9f8"/>
+      <stop offset="1" stop-color="#c6ddff"/>
+    </linearGradient>
+    <filter id="shadow" x="-.3" y="-.4" width="1.6" height="1.9">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <g id="slab">
+      <use href="#plane" y="14" fill="url(#rim)" stroke="#7099ee" stroke-width=".8"/>
+      <path d="M118.4 157.6h403.2v14H118.4z" fill="url(#rim)"/>
+      <use href="#plane" fill="url(#glass)" stroke="#f9fcff" stroke-width="1.2"/>
+      <rect x="10" y="10" width="172" height="172" rx="38" transform="matrix(1.23 .67 -1.23 .67 320 29)"
+        stroke="#729fee" stroke-opacity=".65" stroke-width=".8"/>
+    </g>
+    <g id="socket" stroke="#588cf1" stroke-width="1.5">
+      <circle r="6" fill="#e0edff"/>
+      <circle r="2" fill="#588cf1" stroke="none"/>
+    </g>
+    <path id="cross" d="M-5 0H5M0-5V5" stroke="#6896ed" stroke-width="1.5"/>
+  </defs>
+
+  <g stroke="#6996ee" stroke-opacity=".65" stroke-width="1.2" stroke-linejoin="round">
+    <path d="M22 234h50l113-62m269-7 103 56h61M63 390h47l128-70m187 24 99 54h62"/>
+    <path d="m86 73 191 104m291-111L394 161M56 305l243 133m285-133L341 438" stroke-dasharray="4 6"/>
+    <path d="M118.4 90v274m403.2-274v274M320 8v43m0 342v86" stroke-dasharray="3 5"/>
+  </g>
+  <use href="#socket" x="22" y="234"/>
+  <use href="#socket" x="618" y="221"/>
+  <use href="#socket" x="63" y="390"/>
+  <use href="#socket" x="586" y="398"/>
+  <use href="#cross" x="86" y="73"/>
+  <use href="#cross" x="568" y="66"/>
+  <use href="#cross" x="56" y="305"/>
+  <use href="#cross" x="584" y="305"/>
+
+  <use href="#plane" y="195" fill="#214ec4" opacity=".24" filter="url(#shadow)"/>
+  <use href="#slab" y="165" opacity=".78"/>
+  <use href="#plane" y="139" fill="#1749b9" opacity=".35" filter="url(#shadow)"/>
+  <use href="#slab" y="87"/>
+  <use href="#plane" y="83" fill="#1341a6" opacity=".33" filter="url(#shadow)"/>
+
+  <use href="#plane" y="30" fill="url(#edge)"/>
+  <path d="M118.4 157.6h403.2v30H118.4z" fill="url(#edge)"/>
+  <use href="#plane" fill="url(#blue)" stroke="#96bdff" stroke-width="1.5"/>
+  <g transform="matrix(1.23 .67 -1.23 .67 320 29)">
+    <path d="M56 48h34c38 0 57 17 57 48s-19 48-57 48H56zm24 22v52h12c21 0 31-8 31-26s-10-26-31-26z" fill="#fff"/>
+    <circle cx="147" cy="146" r="14" fill="#7fe0c7"/>
+  </g>
+</svg>

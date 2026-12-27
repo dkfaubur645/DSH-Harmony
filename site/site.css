@@ -18,6 +18,8 @@
   --focus: #3964fe;
   --action: #2859cc;
   --press: 120ms;
+  --header-height: 74px;
+  scroll-padding-top: calc(var(--header-height) + 1px);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -81,16 +83,27 @@ p { color: var(--body); line-height: 1.9 }
 .row { justify-content: space-between }
 .skip {
   position: absolute;
-  z-index: 2;
+  z-index: 4;
   padding: 12px;
   background: var(--white);
   transform: translateY(-110%);
 }
 .skip:focus { transform: none }
-header { background: var(--white); border-bottom: 1px solid var(--line) }
-.bar { min-height: 74px; gap: 22px }
+header { position: sticky; top: 0; z-index: 3; background: var(--white); border-bottom: 1px solid var(--line) }
+.bar { min-height: var(--header-height); gap: 24px }
 .brand strong { font: 700 19px/1.1 system-ui, sans-serif; letter-spacing: -.6px; white-space: nowrap }
-h1 { border-left: 1px solid var(--line); padding-left: 20px; font: inherit; font-weight: 500 }
+.sections { display: flex; align-items: center; gap: 26px; align-self: stretch; color: var(--body) }
+.sections::before { content: ""; height: 22px; border-left: 1px solid var(--line) }
+.sections a { display: flex; align-self: stretch; align-items: center; position: relative; font-weight: 500 }
+.sections [aria-current] { color: var(--blue); font-weight: 600 }
+.sections [aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: currentColor;
+}
 .tools { margin-left: auto; gap: 13px; font-size: 13px }
 .tools > *, .modes button { gap: 7px; border-radius: 9px; white-space: nowrap; justify-content: center }
 .tools > * { min-height: 40px }
@@ -106,6 +119,57 @@ h1 { border-left: 1px solid var(--line); padding-left: 20px; font: inherit; font
 .primary { background: var(--action); color: white; font-weight: 600 }
 .primary:hover, button.primary:hover { background: #1c48b2; color: white }
 .download { padding: 0 16px }
+.home {
+  background: var(--white);
+  border-bottom: 1px solid var(--line);
+}
+.home-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  min-height: clamp(500px, 72vh, 670px);
+  padding-block: 32px;
+}
+.overview { padding-left: 12px }
+.release {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  color: var(--blue);
+}
+.release span:first-of-type {
+  padding-right: 12px;
+  margin-right: 5px;
+  border-right: 1px solid var(--line);
+  font: 600 14px/1 Consolas, ui-monospace, monospace;
+}
+.release:hover { text-decoration: underline; text-underline-offset: 4px }
+h1 {
+  font: 700 clamp(44px, 5.5vw, 76px)/1.12 system-ui, sans-serif;
+  letter-spacing: -.055em;
+  margin: 16px 0;
+}
+h1 span { color: var(--blue) }
+.tagline { font-size: clamp(16px, 1.55vw, 21px); line-height: 1.5; font-weight: 600; color: var(--ink); text-wrap: balance }
+.summary { max-width: 30em; margin-top: 14px; line-height: 1.85; font-size: 16px; text-wrap: pretty }
+.actions, .actions a { display: flex; align-items: center; gap: 12px }
+.actions { margin: 30px 0 14px }
+.actions a { gap: 9px; font-weight: 600; min-height: 46px; padding: 0 20px; border-radius: 10px }
+.explore { border: 1px solid var(--line); background: var(--white) }
+.explore:hover { background: var(--hover) }
+.platform { color: var(--muted); font-size: 13px }
+.platform span { padding: 0 5px }
+.art { position: relative; display: grid; place-items: center; isolation: isolate }
+.art::before {
+  content: "";
+  position: absolute;
+  inset: -6% 0;
+  z-index: -1;
+  background: radial-gradient(var(--dots) 1px, transparent 1.2px) center/14px 14px;
+  mask-image: radial-gradient(ellipse, black 40%, transparent 74%);
+}
+.art img { width: 100%; max-width: 610px; height: auto }
 .tour {
   display: grid;
   grid-template-columns: 212px minmax(310px,1.23fr) minmax(300px,1fr);
@@ -248,7 +312,11 @@ footer p { color: var(--muted); font-size: 12px }
   .tour { grid-template-columns: 186px minmax(320px,1.13fr) minmax(300px,1fr) }
 }
 @media (max-width: 990px) {
-  .bar h1 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%) }
+  .sections { gap: 16px }
+  .overview { padding-left: 4px }
+  .home-layout { grid-template-columns: 1.08fr 1fr; min-height: 460px }
+  .summary { font-size: 14px }
+  .actions a { padding-inline: 14px }
   .tour { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 17px; padding: 16px 0 24px }
   nav { display: flex; grid-column: 1/-1; overflow-x: auto; padding: 3px; gap: 4px; scrollbar-width: thin }
   nav button { white-space: nowrap; flex: none; width: auto; margin: 0 }
@@ -259,7 +327,9 @@ footer p { color: var(--muted); font-size: 12px }
   .zoom { top: 8px; right: 8px }
 }
 @media (max-width: 720px) {
-  .bar { min-height: 61px; gap: 6px }
+  :root { --header-height: 61px }
+  .bar { gap: 6px }
+  .sections { display: none }
   .brand { gap: 7px }
   .brand strong { font-size: 16px }
   .brand img { width: 28px; height: 28px }
@@ -268,6 +338,15 @@ footer p { color: var(--muted); font-size: 12px }
   .modes button { padding: 4px 8px }
   #language { padding: 0 6px; min-width: 34px }
   .download { padding: 0 10px; min-height: 36px }
+  .home-layout { grid-template-columns: minmax(0, 1fr); padding: 36px 0 12px; gap: 12px; text-align: center }
+  .overview { padding: 0 6px }
+  h1 { font-size: clamp(36px, 11vw, 60px); margin: 10px 0 12px }
+  .tagline { font-size: clamp(15px, 3.8vw, 19px) }
+  .summary { margin: 12px auto 0; max-width: 28em; text-wrap: balance }
+  .actions { justify-content: center; margin: 20px 0 10px; gap: 9px }
+  .actions a { font-size: 13px; min-height: 44px; gap: 7px }
+  .platform { font-size: 12px }
+  .art { width: min(100%, 44vh, 388px); margin-inline: auto }
   .close { position: static; align-self: flex-end; flex: none }
   .tour { grid-template-columns: minmax(0,1fr); gap: 12px; padding: 8px 0 22px }
   .info { display: contents }
@@ -307,6 +386,7 @@ footer p { color: var(--muted); font-size: 12px }
   .tools .download { padding: 0 6px }
   .modes button { padding: 4px 6px }
   .bar { width: 97% }
+  .actions a { padding-inline: 10px }
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --press: 0s }

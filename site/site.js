@@ -2,6 +2,9 @@ import { groups, scenes, imagePath, highlight } from './tour.js';
 
 const root = document.documentElement;
 const byId = id => document.getElementById(id);
+const header = document.querySelector('header');
+const product = byId('product');
+const sectionLinks = header.querySelectorAll('.sections a, .download');
 const nav = byId('features');
 const capture = byId('capture');
 const marker = document.querySelector('.phone .mark');
@@ -17,6 +20,7 @@ let theme = systemTheme.matches ? 'dark' : 'light';
 let manualTheme = false;
 let current = 0;
 let selected = -1;
+let activeSection;
 let resetCopy;
 const text = pair => pair[language];
 
@@ -116,22 +120,41 @@ function navigate(index) {
   current = index;
   selected = -1;
   renderScene();
-  if (byId('title').getBoundingClientRect().top < 0) {
+  const top = byId('title').getBoundingClientRect().top;
+  if (top < header.offsetHeight || top > window.innerHeight / 2) {
     menu[current].focus({ preventScroll: true });
-    byId('product').scrollIntoView({ block: 'start' });
+    product.scrollIntoView({ block: 'start' });
+  }
+}
+
+function visibleSection() {
+  const edge = header.offsetHeight + 2;
+  const atEnd = window.scrollY > 0 && window.scrollY + window.innerHeight >= root.scrollHeight - 1;
+  if (atEnd || byId('start').getBoundingClientRect().top <= edge) return '#start';
+  return product.getBoundingClientRect().top <= edge ? '#product' : '#top';
+}
+
+function updateSection() {
+  const section = visibleSection();
+  if (section === activeSection) return;
+  activeSection = section;
+  for (const link of sectionLinks) {
+    if (link.hash === section) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
   }
 }
 
 function translate() {
   root.dataset.lang = language ? 'en' : 'zh';
   root.lang = language ? 'en' : 'zh-CN';
-  document.title = 'DSH Harmony · ' + document.querySelector('h1 .' + root.dataset.lang).textContent;
+  document.title = 'DSH Harmony · ' + document.querySelector('.tagline .' + root.dataset.lang).textContent;
   byId('language').setAttribute('aria-label', text(['English', '简体中文']));
   for (const [el, names] of labels) el.setAttribute('aria-label', text(names));
   nav.querySelectorAll('.group').forEach((el, i) => { el.textContent = text(groups[i]); });
   menu.forEach((button, i) => { button.lastChild.textContent = text(scenes[i].title); });
   resetCopyLabel();
   renderScene();
+  updateSection();
 }
 
 byId('language').onclick = () => {
@@ -169,10 +192,14 @@ byId('prev').onclick = () => navigate(current - 1);
 byId('next').onclick = () => navigate((current + 1) % scenes.length);
 document.addEventListener('keydown', event => {
   if (dialog.open || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (!['Escape', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+  if (visibleSection() !== '#product') {
+    const focused = document.activeElement;
+    if (focused === product || !product.contains(focused)) return;
+    const rect = focused.getBoundingClientRect();
+    if (rect.bottom <= header.offsetHeight || rect.top >= window.innerHeight) return;
+  }
   if (event.key === 'Escape') return select(-1);
-  if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-  const board = byId('product').getBoundingClientRect();
-  if (board.bottom < window.innerHeight / 3 || board.top > window.innerHeight) return;
   event.preventDefault();
   const focusMenu = nav.contains(document.activeElement);
   const index = current + (event.key === 'ArrowRight' ? 1 : -1);
@@ -204,3 +231,5 @@ byId('copy').onclick = async () => {
 
 root.classList.add('ready');
 translate();
+window.addEventListener('scroll', updateSection, { passive: true });
+window.addEventListener('resize', updateSection);
