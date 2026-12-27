@@ -153,6 +153,7 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'resolve-deveco-home.ps1')
 . (Join-Path $PSScriptRoot 'showcase-scroll-to-tail.ps1')
+$layoutQuery = Join-Path $PSScriptRoot 'device-ui-layout-query.py'
 $DevEcoHome = Resolve-DevEcoHome -ExplicitHome $DevEcoHome
 $hdc = Join-Path $DevEcoHome 'sdk\default\openharmony\toolchains\hdc.exe'
 if (-not (Test-Path -LiteralPath $hdc)) {
@@ -190,6 +191,25 @@ function Test-AppForeground {
   return $mission.Success -and
     $mission.Value -match 'state #FOREGROUND' -and
     $mission.Value -match 'app state #FOREGROUND'
+}
+
+function Stop-FixtureApp {
+  param(
+    [string]$BundleName
+  )
+
+  & $hdc -t $Device shell "aa force-stop $BundleName" | Out-Null
+  $deadline = (Get-Date).AddSeconds(5)
+  while ((Get-Date) -lt $deadline) {
+    $remaining = ((& $hdc -t $Device shell "pidof $BundleName" 2>&1) -join ' ').Trim()
+    if (-not $remaining) {
+      # give the AbilityManager task a moment to release the previous Want
+      Start-Sleep -Milliseconds 800
+      return
+    }
+    Start-Sleep -Milliseconds 100
+  }
+  throw "Application process did not stop before fixture launch: $BundleName"
 }
 
 function Test-UiLayoutReady {
@@ -233,18 +253,128 @@ function Test-UiLayoutReady {
   }
 }
 
+function Get-FixtureReadyCriteria {
+  param(
+    [string]$Screen,
+    [string]$State
+  )
+
+  switch ($Screen) {
+    'sidebar' {
+      switch ($State) {
+        'session-search' {
+          return @([pscustomobject]@{ kind = 'id'; value = 'session-search-more' })
+        }
+        'session-search-empty' {
+          return @([pscustomobject]@{ kind = 'text'; value = '未找到匹配会话' })
+        }
+        'session-search-unavailable' {
+          return @([pscustomobject]@{ kind = 'text'; value = '正文索引不可用' })
+        }
+        'session-search-indexing' {
+          return @([pscustomobject]@{ kind = 'text'; value = '索引构建中' })
+        }
+        'session-search-error' {
+          return @([pscustomobject]@{ kind = 'text'; value = '正文搜索失败' })
+        }
+      }
+    }
+    'browser' {
+      switch ($State) {
+        'file-search' {
+          return @([pscustomobject]@{ kind = 'id'; value = 'file-search-match-docs/BUILDING.md' })
+        }
+        'file-search-empty' {
+          return @([pscustomobject]@{ kind = 'text'; value = '未找到匹配项' })
+        }
+        'file-search-partial' {
+          return @([pscustomobject]@{ kind = 'text'; value = '部分路径未扫描' })
+        }
+        'file-search-error' {
+          return @(
+            [pscustomobject]@{ kind = 'text'; value = '文件搜索失败' },
+            [pscustomobject]@{ kind = 'id'; value = 'file-search-retry' }
+          )
+        }
+      }
+    }
+    'conversation' {
+      switch ($State) {
+        'job-list' {
+          return @([pscustomobject]@{ kind = 'id'; value = 'job-row-bash-check' })
+        }
+        'job-detail' {
+          return @([pscustomobject]@{ kind = 'text'; value = '输出总量' })
+        }
+        'job-empty' {
+          return @([pscustomobject]@{ kind = 'text'; value = '当前会话没有后台任务' })
+        }
+        'job-error' {
+          return @(
+            [pscustomobject]@{ kind = 'text'; value = '暂时无法加载后台任务' },
+            [pscustomobject]@{ kind = 'id'; value = 'jobs-retry' }
+          )
+        }
+      }
+    }
+  }
+  return @()
+}
+
+function Test-FixtureReadyState {
+  param(
+    [string]$LayoutPath,
+    [object[]]$Criteria
+  )
+
+  foreach ($criterion in $Criteria) {
+    $arguments = @(
+      $layoutQuery,
+      $LayoutPath,
+      '--target',
+      'text',
+      '--expect-count',
+      '1'
+    )
+    if ($criterion.kind -eq 'id') {
+      $arguments += @('--find-id', $criterion.value)
+    } else {
+      $hex = [BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($criterion.value)).Replace('-', '')
+      $arguments += @('--find-text-hex', $hex, '--exact-text')
+    }
+    $previousErrorAction = $ErrorActionPreference
+    try {
+      $ErrorActionPreference = 'Continue'
+      $probeOutput = & python @arguments 2>&1
+      $probeExit = $LASTEXITCODE
+    } finally {
+      $ErrorActionPreference = $previousErrorAction
+    }
+    if ($probeExit -ne 0) {
+      $script:lastReadyFailure = (@($probeOutput) -join ' ').Trim()
+      return $false
+    }
+  }
+  $script:lastReadyFailure = ''
+  return $true
+}
+
 function Wait-FixtureReady {
   param(
     [string]$BundleName,
+    [string]$Screen,
+    [string]$State,
     [string]$RemoteProbeLayout,
     [string]$ProbeLayout,
     [int]$TimeoutSeconds
   )
 
+  $criteria = @(Get-FixtureReadyCriteria -Screen $Screen -State $State)
   $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
   $lastProcessId = ''
   $lastForeground = $false
   $lastLayoutReady = $false
+  $lastFixtureReady = $false
   $readyProcessId = ''
   $readyEvidenceCount = 0
   $attemptCount = 0
@@ -263,22 +393,31 @@ function Wait-FixtureReady {
         -RemotePath $RemoteProbeLayout `
         -LocalPath $ProbeLayout
       if ($lastLayoutReady) {
+        $lastFixtureReady = Test-FixtureReadyState -LayoutPath $ProbeLayout -Criteria $criteria
+        if ($lastFixtureReady -and $criteria.Count -gt 0) {
+          return $lastProcessId
+        }
         # Active fixture states may contain timers or progress indicators, so a
         # whole-tree hash is not a valid readiness signal. Require two valid
         # renders from one process, but tolerate transient dump failures between
         # evidence samples; they do not make an otherwise rendered page stale.
-        if ($readyProcessId -ne $lastProcessId) {
-          $readyProcessId = $lastProcessId
+        if (-not $lastFixtureReady) {
           $readyEvidenceCount = 0
-        }
-        $readyEvidenceCount++
-        if ($readyEvidenceCount -ge 2) {
-          return $lastProcessId
+        } elseif ($readyProcessId -ne $lastProcessId) {
+          $readyProcessId = $lastProcessId
+          $readyEvidenceCount = 1
+        } else {
+          $readyEvidenceCount++
+          if ($readyEvidenceCount -ge 2) {
+            return $lastProcessId
+          }
         }
       } else {
+        $lastFixtureReady = $false
         Start-Sleep -Milliseconds 250
       }
     } else {
+      $lastFixtureReady = $false
       $readyEvidenceCount = 0
     }
     Start-Sleep -Milliseconds 500
@@ -290,6 +429,9 @@ function Wait-FixtureReady {
     processId = $lastProcessId
     foreground = $lastForeground
     layoutReady = $lastLayoutReady
+    fixtureReady = $lastFixtureReady
+    readyCriteria = @($criteria | ForEach-Object { "$($_.kind):$($_.value)" })
+    readyFailure = $script:lastReadyFailure
     layoutFailure = $script:lastLayoutFailure
     attempts = $attemptCount
     validEvidence = $readyEvidenceCount
@@ -319,7 +461,12 @@ if (-not $SkipInstall) {
 }
 
 $bundle = 'io.github.stlin256.dshharmony'
-& $hdc -t $Device shell "aa force-stop $bundle" | Out-Null
+& $hdc -t $Device shell 'power-shell wakeup' | Out-Null
+Start-Sleep -Milliseconds 300
+Stop-FixtureApp -BundleName $bundle
+# Let the IME connection and mission transition for the previous capture
+# settle before a new Want replaces its showcase parameters.
+Start-Sleep -Milliseconds 3000
 if ($ResetData) {
   & $hdc -t $Device shell "bm clean -n $bundle -d"
   if ($LASTEXITCODE -ne 0) {
@@ -341,21 +488,37 @@ $launch = "aa start -a EntryAbility -b $bundle -m entry " +
 if ($ReduceMotion) { $launch += ' --ps showcaseReduceMotion true' }
 if ($ReduceTransparency) { $launch += ' --ps showcaseReduceTransparency true' }
 if ($ImmersiveMaterial) { $launch += ' --ps showcaseReduceTransparency false' }
-& $hdc -t $Device shell $launch
-if ($LASTEXITCODE -ne 0) {
-  throw "Fixture launch failed: $State/$Theme/$Screen"
-}
-
 $remoteImage = "/data/local/tmp/dsh-ui-$Screen-$State-$Theme.jpeg"
 $remoteLayout = "/data/local/tmp/dsh-ui-$Screen-$State-$Theme.json"
 $localImage = Join-Path $captureDir 'screen.jpeg'
 $localLayout = Join-Path $captureDir 'layout.json'
 $probeLayout = Join-Path $captureDir 'layout-probe.json'
-$null = Wait-FixtureReady `
-  -BundleName $bundle `
-  -RemoteProbeLayout "/data/local/tmp/dsh-ui-ready-$Screen-$State-$Theme.json" `
-  -ProbeLayout $probeLayout `
-  -TimeoutSeconds $StartupTimeoutSeconds
+$fixtureLaunchAttempts = 0
+while ($true) {
+  $fixtureLaunchAttempts++
+  & $hdc -t $Device shell $launch
+  if ($LASTEXITCODE -ne 0) {
+    throw "Fixture launch failed: $State/$Theme/$Screen"
+  }
+  try {
+    $null = Wait-FixtureReady `
+      -BundleName $bundle `
+      -Screen $Screen `
+      -State $State `
+      -RemoteProbeLayout "/data/local/tmp/dsh-ui-ready-$Screen-$State-$Theme.json" `
+      -ProbeLayout $probeLayout `
+      -TimeoutSeconds $StartupTimeoutSeconds
+    break
+  } catch {
+    if ($fixtureLaunchAttempts -ge 2) { throw }
+    $timeoutPath = Join-Path $captureDir 'startup-timeout.json'
+    if (Test-Path -LiteralPath $timeoutPath) {
+      Move-Item -LiteralPath $timeoutPath -Destination (Join-Path $captureDir 'startup-retry-1.json') -Force
+    }
+    Stop-FixtureApp -BundleName $bundle
+    Start-Sleep -Milliseconds 1500
+  }
+}
 $tailEvidence = [ordered]@{ attempted = $false; atTail = $true; swipes = 0 }
 if ($State -like 'showcase-*') {
   $tailEvidence = Move-ShowcaseToTail `
@@ -456,6 +619,7 @@ $manifest = [ordered]@{
     reduceMotion = [bool]$ReduceMotion
     reduceTransparency = [bool]$ReduceTransparency
     immersiveMaterial = [bool]$ImmersiveMaterial
+    launchAttempts = $fixtureLaunchAttempts
     tailScroll = $tailEvidence
   }
   files = [ordered]@{

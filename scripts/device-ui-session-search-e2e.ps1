@@ -51,6 +51,16 @@ function Assert-SearchText([string]$Layout, [string]$Text, [int]$Count = 1) {
   & python $query $Layout --find-text-hex $hex --target text --exact-text --expect-count $Count | Out-Null
   if ($LASTEXITCODE -ne 0) { throw "Unexpected result for $Text" }
 }
+function Wait-SearchText([string]$Name, [string]$Text, [int]$TimeoutMs = 12000) {
+  $hex = [BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes($Text)).Replace('-', '')
+  $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
+  do {
+    $layout = Save-SearchStep $Name
+    & python $query $layout --find-text-hex $hex --target text --exact-text --expect-count 1 | Out-Null
+    if ($LASTEXITCODE -eq 0) { return $layout }
+  } while ((Get-Date) -lt $deadline)
+  throw "Timed out waiting for search result: $Text"
+}
 $plainFixtureState = 'session-search'
 $emptyFixtureState = 'session-search-empty'
 $unavailableFixtureState = 'session-search-unavailable'
@@ -83,7 +93,7 @@ foreach ($theme in 'dark','light') {
       Invoke-Click (Save-SearchStep "$theme-drawer") 'sidebar-search'
       $fields = Query-SearchNode (Save-SearchStep "$theme-query") 'session-search-query'
       & $hdc -t $Device shell "uitest uiInput inputText $($fields.x) $($fields.y) 文件" | Out-Null
-      Assert-SearchText (Save-SearchStep "$theme-local") '工作区文件预览与下载'
+      Assert-SearchText (Wait-SearchText "$theme-local" '工作区文件预览与下载') '工作区文件预览与下载'
       Invoke-Click (Save-SearchStep "$theme-ready") 'sidebar-search'
       Assert-MissingSearchNode (Save-SearchStep "$theme-closed") 'session-search-query'
     } elseif ($state -eq $unavailableFixtureState) {
