@@ -18,7 +18,7 @@ export function nativeFileSearchFixture(input: NativeFileSearchInput): NativeFil
     'docs/DEPLOYMENT.md', 'docs/report.tsv', 'docs/users.csv'];
   if (input.includeHidden) entries.push('docs/.draft.md');
   if (!input.respectGitignore) entries.push('docs/generated.md');
-  if (!input.useDefaultExclusions) entries.push('dist/bundle.js');
+  if (!input.useDefaultExclusions) entries.push('docs/dist/bundle.js');
   for (const path of entries) {
     if (!path.toLowerCase().includes(query)) continue;
     result.matches.push(new NativeFileMatch(path, path === 'config' || path === 'docs' ? 'directory' : 'file'));

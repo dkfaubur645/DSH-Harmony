@@ -73,22 +73,6 @@ export struct NativeFileSearchPanel {
     }
   }
   @Builder
-  private filterChip(label: string, enabled: boolean, id: string) {
-    Button((enabled ? '✓ ' : '') + label, { type: ButtonType.Normal })
-      .fontSize(NativeDesign.fontSection).height(NativeDesign.compactChip)
-      .fontColor(enabled ? NativeDesign.accent(this.dark) : NativeDesign.textSecondary(this.dark))
-      .backgroundColor(enabled ? NativeDesign.accentSurface(this.dark) : NativeDesign.field(this.dark))
-      .padding({ left: 10, right: 10 }).borderRadius(NativeDesign.radiusChip)
-      .responseRegion({ x: 0, y: -8, width: '100%', height: NativeDesign.hitTarget })
-      .accessibilityText(label + (enabled ? '，已开启' : '，已关闭')).id(id)
-      .onClick((): void => {
-        if (id === 'file-search-hidden') this.hidden = !this.hidden;
-        else if (id === 'file-search-ignore') this.ignore = !this.ignore;
-        else this.exclusions = !this.exclusions;
-        this.submit();
-      })
-  }
-  @Builder
   private matchRow(row: NativeFileMatch) {
     Button({ type: ButtonType.Normal }) {
       Row({ space: NativeDesign.controlGap }) {
@@ -122,9 +106,32 @@ export struct NativeFileSearchPanel {
           controlEnabled: !!this.query.trim() && !this.loading, onPressed: (): void => { this.submit(); } })
       }.width('100%').backgroundColor(NativeDesign.field(this.dark)).borderRadius(NativeDesign.radiusRow)
       Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
-        this.filterChip('包含隐藏文件', this.hidden, 'file-search-hidden')
-        this.filterChip('遵守忽略规则', this.ignore, 'file-search-ignore')
-        this.filterChip('默认排除规则', this.exclusions, 'file-search-exclusions')
+        // Keep each state expression inline in build: a value-parameter
+        // @Builder does not refresh these chip labels after a toggle.
+        Button((this.hidden ? '✓ ' : '') + '包含隐藏文件', { type: ButtonType.Normal })
+          .fontSize(NativeDesign.fontSection).height(NativeDesign.compactChip)
+          .fontColor(this.hidden ? NativeDesign.accent(this.dark) : NativeDesign.textSecondary(this.dark))
+          .backgroundColor(this.hidden ? NativeDesign.accentSurface(this.dark) : NativeDesign.field(this.dark))
+          .padding({ left: 10, right: 10 }).borderRadius(NativeDesign.radiusChip)
+          .responseRegion({ x: 0, y: -8, width: '100%', height: NativeDesign.hitTarget })
+          .accessibilityText('包含隐藏文件' + (this.hidden ? '，已开启' : '，已关闭')).id('file-search-hidden')
+          .onClick((): void => { this.hidden = !this.hidden; this.submit(); })
+        Button((this.ignore ? '✓ ' : '') + '遵守忽略规则', { type: ButtonType.Normal })
+          .fontSize(NativeDesign.fontSection).height(NativeDesign.compactChip)
+          .fontColor(this.ignore ? NativeDesign.accent(this.dark) : NativeDesign.textSecondary(this.dark))
+          .backgroundColor(this.ignore ? NativeDesign.accentSurface(this.dark) : NativeDesign.field(this.dark))
+          .padding({ left: 10, right: 10 }).borderRadius(NativeDesign.radiusChip)
+          .responseRegion({ x: 0, y: -8, width: '100%', height: NativeDesign.hitTarget })
+          .accessibilityText('遵守忽略规则' + (this.ignore ? '，已开启' : '，已关闭')).id('file-search-ignore')
+          .onClick((): void => { this.ignore = !this.ignore; this.submit(); })
+        Button((this.exclusions ? '✓ ' : '') + '默认排除规则', { type: ButtonType.Normal })
+          .fontSize(NativeDesign.fontSection).height(NativeDesign.compactChip)
+          .fontColor(this.exclusions ? NativeDesign.accent(this.dark) : NativeDesign.textSecondary(this.dark))
+          .backgroundColor(this.exclusions ? NativeDesign.accentSurface(this.dark) : NativeDesign.field(this.dark))
+          .padding({ left: 10, right: 10 }).borderRadius(NativeDesign.radiusChip)
+          .responseRegion({ x: 0, y: -8, width: '100%', height: NativeDesign.hitTarget })
+          .accessibilityText('默认排除规则' + (this.exclusions ? '，已开启' : '，已关闭')).id('file-search-exclusions')
+          .onClick((): void => { this.exclusions = !this.exclusions; this.submit(); })
       }.width('100%').constraintSize({ minHeight: NativeDesign.hitTarget })
       if (this.loading) {
         LoadingProgress().width(NativeDesign.spinnerPage).height(NativeDesign.spinnerPage).color(NativeDesign.accent(this.dark))

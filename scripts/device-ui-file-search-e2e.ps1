@@ -66,16 +66,27 @@ foreach ($theme in 'dark','light') {
       Assert-SearchText $initial 'docs/BUILDING.md'
       Assert-SearchText $initial 'docs/.draft.md' 0
       Assert-SearchText $initial 'docs/generated.md' 0
+      Assert-SearchText $initial '包含隐藏文件'
+      Assert-SearchText $initial '✓ 遵守忽略规则'
+      Assert-SearchText $initial '✓ 默认排除规则'
       Invoke-Click $initial 'file-search-hidden'
       $hidden = Save-SearchStep "$theme-hidden"
       Assert-SearchText $hidden 'docs/.draft.md'
+      Assert-SearchText $hidden '✓ 包含隐藏文件'
+      Assert-SearchText $hidden '✓ 遵守忽略规则'
       Invoke-Click $hidden 'file-search-ignore'
       $visible = Save-SearchStep "$theme-ignored"
       Assert-SearchText $visible 'docs/generated.md'
-      Assert-SearchText $visible 'dist/bundle.js' 0
+      Assert-SearchText $visible 'docs/dist/bundle.js' 0
+      Assert-SearchText $visible '✓ 包含隐藏文件'
+      Assert-SearchText $visible '遵守忽略规则'
+      Assert-SearchText $visible '✓ 默认排除规则'
       Invoke-Click $visible 'file-search-exclusions'
       $unfiltered = Save-SearchStep "$theme-unfiltered"
-      Assert-SearchText $unfiltered 'dist/bundle.js'
+      Assert-SearchText $unfiltered 'docs/dist/bundle.js'
+      Assert-SearchText $unfiltered '✓ 包含隐藏文件'
+      Assert-SearchText $unfiltered '遵守忽略规则'
+      Assert-SearchText $unfiltered '默认排除规则'
       Invoke-Click $unfiltered 'file-search-match-docs/BUILDING.md'
       $null = Query-Node (Save-SearchStep "$theme-preview") 'document-close'
       Invoke-SearchBack

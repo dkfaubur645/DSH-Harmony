@@ -14,4 +14,6 @@
 | 终端 | terminal-controller 新增 watch、handBack，涉及终端列表订阅、交还控制和确认 | 未接入交互式终端，后台任务查看器只读 |
 | 其他入口 | settings-controller、gateway、remote-access、remotes 的入口装饰方法名集合无新增或删除 | 本轮不据此推断所有参数和所有部署方式兼容 |
 
+真机复核补充：`NativeFileSearchPanel` 将 `hidden`、`ignore`、`exclusions` 作为布尔参数传入 `@Builder` 时，结果请求已经使用切换后的值，但 chip 的文本、勾选与背景保持旧值。ArkUI 的值参数 builder 不随参数变化刷新，因此三个 chip 改为在组件 build 中直接读取 `@State`。合成 fixture 的默认排除样例也必须匹配当前查询，故使用 `docs/dist/bundle.js` 而非无法被 `docs` 查询命中的根级 `dist/bundle.js`。
+
 实现和回归范围见 [本轮规格](../specs/2026-12-27-dsh04-features.md)。插件版本为 0.5.1。手机需配套更新本地插件，旧包不包含新增请求。本轮不发布远程制品。

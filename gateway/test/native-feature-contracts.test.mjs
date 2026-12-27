@@ -62,6 +62,39 @@ test('ArkUI file search validation keeps POSIX names and rejects malformed mixed
     matches: [{ path: '../outside', type: 'file' }] })), /Invalid search match/);
 });
 
+test('file search fixtures keep toggled hidden, ignored and default-excluded rows in the query scope', () => {
+  const models = load('NativeFileSearch');
+  const fixtures = load('NativeFileSearchFixture', { './NativeFileSearch': models });
+  const input = fixtures.nativeFileSearchFixtureInput('file-search');
+  const paths = value => Array.from(value.matches, row => row.path);
+  assert.doesNotMatch(paths(fixtures.nativeFileSearchFixture(input)).join('\n'), /\.draft|generated|dist\//);
+  input.includeHidden = true;
+  assert.ok(paths(fixtures.nativeFileSearchFixture(input)).includes('docs/.draft.md'));
+  input.respectGitignore = false;
+  assert.ok(paths(fixtures.nativeFileSearchFixture(input)).includes('docs/generated.md'));
+  input.useDefaultExclusions = false;
+  assert.ok(paths(fixtures.nativeFileSearchFixture(input)).includes('docs/dist/bundle.js'));
+});
+
+test('file search filter chips render reactive toggle state directly in the component build', () => {
+  const source = readFileSync(new URL(
+    '../../harmony/entry/src/main/ets/components/NativeFileSearchPanel.ets',
+    import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /@Builder[\s\S]{0,160}private filterChip\([^)]*boolean/);
+  for (const [state, label, id] of [
+    ['hidden', '包含隐藏文件', 'file-search-hidden'],
+    ['ignore', '遵守忽略规则', 'file-search-ignore'],
+    ['exclusions', '默认排除规则', 'file-search-exclusions']
+  ]) {
+    assert.match(source,
+      new RegExp(`Button\\(\\(this\\.${state} \\? '✓ ' : ''\\) \\+ '${label}'`));
+    assert.match(source,
+      new RegExp(`accessibilityText\\('${label}' \\+ \\(this\\.${state} \\? '，已开启' : '，已关闭'\\)\\)\\.id\\('${id}'\\)`));
+    assert.match(source,
+      new RegExp(`\\.onClick\\(\\(\\): void => \\{ this\\.${state} = !this\\.${state}; this\\.submit\\(\\); \\}\\)`));
+  }
+});
+
 test('session search request and stream enforces bounds, deduplicates and reports index status', () => {
   assert.equal(sessionSearchRequest(null), null);
   assert.equal(sessionSearchRequest({ query: 'ok', method: 'write' }), null);

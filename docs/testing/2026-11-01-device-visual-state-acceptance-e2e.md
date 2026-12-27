@@ -190,12 +190,26 @@ Run each row on the current build in light and dark, with reduced motion and nor
 | DSH04-10 | automation-editor, edit title of absolute task and project task, change project or directory, preserve long read-only prompts and check first-edit conflicts | UTC instant including seconds and target survive, project and directory mutually exclusive | Pending |
 | DSH04-11 | Background monitor, widget, seven sessions, answer question, disable a notification type during delivery, tap notification from Settings | Active item retained, resolved jobs suppressed, target conversation visible | Pending |
 | DSH04-12 | Sidebar session-search, input, change query, switch archive scope, load more, restore, retry, clear and close | Local matches remain available, correct snippets and index status, no stale results or silent restore. Check empty, unavailable, stable indexing and failure fixtures; verify continuous pages, retained refresh and archive-set requery in model tests or a live Host. | Pending |
-| DSH04-13 | Browser file-search, submit, toggle hidden, ignored and default-exclusion entries, open directory or preview, Back, retry | Root and execution host retained. Check partial, empty and failure fixtures and keyboard insets. | Pending |
+| DSH04-13 | Browser file-search, submit, toggle hidden, ignored and default-exclusion entries, open directory or preview, Back, retry | Root and execution host retained. Check partial, empty and failure fixtures and keyboard insets. | Partial: API 26 Mock HAP `49AD3FD5…` passed all 8 dark/light, normal/reduced-motion scenarios including chip state and result changes, preview/directory Back and retry. Execution-host attribution, keyboard insets, live Host and API 23 remain Pending. |
 | DSH04-14 | Conversation menu job-list, job-detail, manual refresh, job disappears, open another job, retry and Back | Correct session, progress and terminal state, no stale selection or stale missing notice. Check job-empty and job-error. | Pending |
+
+DSH04-13 Mock evidence:
+`artifacts/device-e2e/file-search/file-search-20261227-151357/manifest.json`
+(8/8 scenarios, HAP SHA-256
+`49AD3FD58E85B240FF499FB2614AF026E6A705D0B9CF770A0908C409CA2A026A`).
+The run verified that each filter chip updates its visible checkmark and
+results in both themes, with the accent state confirmed by screenshot review;
+hidden, gitignored and default-excluded entries appear only after their
+matching toggle. It also covered empty, partial and error fixtures, retry,
+directory/preview open, System Back restoration and close. This is Mock-only
+evidence and does not qualify execution-host behavior, keyboard insets, a live
+Host or API 23.
 
 ## Remaining device checks
 
-- DSH04-01 through DSH04-14 all require fresh device evidence. No phone was visible via hdc during the migration. Repeat with the current Mock HAP and a separate live DSH 0.4.0-rc.1 Host for authenticated and cross-device behavior.
+- DSH04-01 through DSH04-12 and DSH04-14 still require fresh device evidence.
+  DSH04-13 has the API 26 Mock evidence above, but execution-host attribution,
+  keyboard insets, a live DSH 0.4.0-rc.1 Host and API 23 remain Pending.
 
 - Community ACL variant and Passkey visibility (2026-12-27): the source
   contract leaves `ACCESS_FIDO2_ONLINEAUTH` out of `community/default`,
