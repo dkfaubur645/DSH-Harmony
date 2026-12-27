@@ -111,8 +111,11 @@ function loadShowcase(state = 'showcase-plan') {
       NativeAttachmentDraft: EmptyModel
     },
     './NativeSessionModel': modelExports,
+    './NativeSessionSearchFixture': {},
     './NativeQueueRecoveryFixture': {},
     './NativeQuestionFixture': { nativeQuestionFixture: () => null },
+    './NativeFileSearchFixture': { nativeFileSearchFixtureInput: () => null },
+    './NativeJobFixture': {},
     './NativeModeSubagent': new Proxy({}, { get: () => EmptyModel }),
     './NativeShowcaseInteraction': {
       NativeShowcaseInteraction,

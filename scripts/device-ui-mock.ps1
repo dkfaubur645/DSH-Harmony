@@ -47,6 +47,19 @@
     'interaction-question',
     'question-approval-timeout',
     'question-approval-held',
+    'session-search',
+    'session-search-error',
+    'session-search-empty',
+    'session-search-unavailable',
+    'session-search-indexing',
+    'file-search',
+    'file-search-empty',
+    'file-search-partial',
+    'file-search-error',
+    'job-list',
+    'job-detail',
+    'job-empty',
+    'job-error',
     'queue-resume',
     'queue-steering',
     'queue-retry',
@@ -377,7 +390,7 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $localLayout)) {
 # scroll proves the remaining registered workspace headers render too.
 $scrolledLayout = Join-Path $captureDir 'layout-scrolled.json'
 $scrolledRemote = "/data/local/tmp/dsh-ui-$Screen-$State-$Theme-scrolled.json"
-if ($Screen -eq 'sidebar') {
+if ($Screen -eq 'sidebar' -and $State -notlike 'session-search*') {
   & $hdc -t $Device shell "uitest uiInput swipe 540 2200 540 900 600" | Out-Null
   if ($LASTEXITCODE -ne 0) {
     throw 'Sidebar scroll failed.'
@@ -402,6 +415,15 @@ if ($Screen -eq 'conversation') {
     'DeepSeek-V4-Pro',
     '--require-composer-visible'
   )
+  if ($State -like 'job-*') {
+    # The task sheet replaces the composer while open.
+    $title = if ($State -eq 'job-detail') { '任务详情' } else { '后台任务' }
+    $layoutJson = [IO.File]::ReadAllText($localLayout)
+    if (-not $layoutJson.Contains('jobs-refresh') -or -not $layoutJson.Contains('jobs-back')) {
+      throw "Task sheet controls missing: $captureDir"
+    }
+    $assertionArguments = @($localLayout, '--match', $title)
+  }
   $assertionOutput = & python $assertScript @assertionArguments 2>&1
   $assertionExit = $LASTEXITCODE
   $assertionOutput | Set-Content -LiteralPath (Join-Path $captureDir 'layout-assert.txt') -Encoding utf8

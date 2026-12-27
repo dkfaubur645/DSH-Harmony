@@ -1102,6 +1102,67 @@
         "DSH04-05"
       ],
       "requiresInteraction": true
+    },
+    {
+      "id": "dsh04.session-search",
+      "screens": [
+        "sidebar"
+      ],
+      "states": [
+        "session-search",
+        "session-search-error",
+        "session-search-empty",
+        "session-search-unavailable",
+        "session-search-indexing"
+      ],
+      "drivers": [
+        "device-ui-mock-suite.ps1",
+        "device-ui-session-search-e2e.ps1"
+      ],
+      "e2eIds": [
+        "DSH04-12"
+      ],
+      "requiresInteraction": true
+    },
+    {
+      "id": "dsh04.file-search",
+      "screens": [
+        "browser"
+      ],
+      "states": [
+        "file-search",
+        "file-search-empty",
+        "file-search-partial",
+        "file-search-error"
+      ],
+      "drivers": [
+        "device-ui-mock-suite.ps1",
+        "device-ui-file-search-e2e.ps1"
+      ],
+      "e2eIds": [
+        "DSH04-13"
+      ],
+      "requiresInteraction": true
+    },
+    {
+      "id": "dsh04.jobs",
+      "screens": [
+        "conversation"
+      ],
+      "states": [
+        "job-list",
+        "job-detail",
+        "job-empty",
+        "job-error"
+      ],
+      "drivers": [
+        "device-ui-mock-suite.ps1",
+        "device-ui-jobs-e2e.ps1"
+      ],
+      "e2eIds": [
+        "DSH04-14"
+      ],
+      "requiresInteraction": true
     }
   ]
 }

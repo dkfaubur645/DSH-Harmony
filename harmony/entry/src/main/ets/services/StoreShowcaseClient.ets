@@ -1,4 +1,7 @@
 import { nativeQuestionFixture } from './NativeQuestionFixture';
+import { NativeFileSearchInput, NativeFileSearchResult, NativeFileSearchRun } from './NativeFileSearch';
+import { nativeFileSearchFixture, nativeFileSearchFixtureInput } from './NativeFileSearchFixture';
+import { nativeJobFixture } from './NativeJobFixture';
 import { nativeRecoveryQueue, nativeQueueMutation } from './NativeQueueRecoveryFixture';
 import {
   GatewayState,
@@ -40,6 +43,8 @@ import {
   NativeShowcaseInteraction,
   nativeShowcaseQueueItem
 } from './NativeShowcaseInteraction';
+import { NativeSearchRequest, NativeSearchPage, NativeSearchCancel } from './NativeSessionSearch';
+import { nativeSessionSearchFixture } from './NativeSessionSearchFixture';
 import { NativeUiFixture } from './NativeUiFixture';
 import { NativePermissionSelection } from './NativePermissions';
 import {
@@ -1550,6 +1555,7 @@ function showcaseWorkspaces(): NativeWorkspaceSnapshot {
 export class StoreShowcaseClient extends NativeHarnessClient {
   private paused: boolean = false;
   private fixtureState: string;
+  private jobReads: number = 0;
   private reviewMode: boolean;
   private interaction: NativeShowcaseInteraction = new NativeShowcaseInteraction([]);
   private receiver: (frame: NativeFrame) => void = (_frame: NativeFrame): void => {};
@@ -1656,7 +1662,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     model.restore(record);
     this.models.set(SHOWCASE_SESSION, model);
     this.selectedId = SHOWCASE_SESSION;
-    if (this.reviewMode) {
+    if (this.reviewMode || this.fixtureState.startsWith('session-search')) {
       ['showcase-files', 'showcase-passkey', 'showcase-notify', 'showcase-settings',
         'showcase-mobile', 'showcase-streaming', 'showcase-preview',
         'showcase-permissions', 'showcase-cards'].forEach((id: string): void => {
@@ -1705,7 +1711,7 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     const value = new GatewayState();
     value.mode = 'host';
     value.authenticated = true;
-    value.pluginVersion = '0.5.0';
+    value.pluginVersion = '0.5.1';
     return value;
   }
 
@@ -1724,8 +1730,18 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     return this;
   }
 
+  private searchRestored: boolean = false;
+  private searchCount: number = 0;
+  async searchSessions(request: NativeSearchRequest, cancel: NativeSearchCancel): Promise<NativeSearchPage> {
+    if (cancel.cancelled) throw new Error('Search cancelled');
+    return nativeSessionSearchFixture(this.fixtureState, request, this.searchRestored, this.searchCount++ === 0);
+  }
   async workspaces(): Promise<NativeWorkspaceSnapshot> {
-    return showcaseWorkspaces();
+    const snapshot = showcaseWorkspaces();
+    if (this.fixtureState.startsWith('session-search') && !this.searchRestored) {
+      snapshot.archivedSessionIds = ['showcase-notify'];
+    }
+    return snapshot;
   }
 
   async page(id: string, _before: number, _throughSeq: number = -1): Promise<NativeFrame> {
@@ -2248,6 +2264,11 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     }
     const operation = value.operation;
     const sessionId = typeof value.sessionId === 'string' ? value.sessionId : SHOWCASE_SESSION;
+    if (operation === 'unarchive' && sessionId === 'showcase-notify' && this.fixtureState.startsWith('session-search')) {
+      this.searchRestored = true;
+      return '{"archivedSessionIds":[]}';
+    }
+    if (operation === 'jobList') return nativeJobFixture(this.fixtureState, ++this.jobReads);
     if (sessionId === SHOWCASE_SESSION && (operation === 'resumeQueue' || operation === 'updateQueue')) {
       this.emit([nativeQueueMutation(this.interaction, value)], 24);
       return '{"accepted":true}';
@@ -2722,6 +2743,13 @@ export class StoreShowcaseClient extends NativeHarnessClient {
     });
   }
 
+  initialFileSearch(): NativeFileSearchInput | null {
+    return nativeFileSearchFixtureInput(this.fixtureState);
+  }
+  async searchFiles(_id: string, _root: string, input: NativeFileSearchInput,
+    _run: NativeFileSearchRun): Promise<NativeFileSearchResult> {
+    return nativeFileSearchFixture(input);
+  }
   async listFiles(id: string, requested: string): Promise<NativeDirectoryListing> {
     const path = this.workspaceRelativePath(id, requested);
     const value = new NativeDirectoryListing();

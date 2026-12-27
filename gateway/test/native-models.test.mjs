@@ -2453,6 +2453,39 @@ test('native syntax highlighting preserves source and completed turns own one fo
   assert.equal(footer.footerCopyMessageId, 'answer');
 });
 
+test('background jobs refresh as full snapshots and reject late replies after switch or exit', async () => {
+  const { NativeJobReader, nativeJobStatus } = load('NativeJobs', {});
+  const { nativeJobFixture } = load('NativeJobFixture', {});
+  const { nativeToolsParent } = load('NativeSessionModel', {});
+  assert.equal(nativeToolsParent('jobDetail'),'jobs');
+  assert.equal(nativeToolsParent('jobs'),'');
+  const reader = new NativeJobReader();
+  const read = (state, index) => reader.load('selected', async body => {
+    assert.deepEqual(JSON.parse(body), {operation:'jobList',sessionId:'selected'});
+    return nativeJobFixture(state, index);
+  });
+  let release;
+  const stale = reader.load('older', () => new Promise(resolve => { release = resolve; }));
+  const first = await read('job-list', 1);
+  assert.equal(first.jobs[0].progress,'已检查 3 / 5 项');
+  assert.equal(first.jobs[1].exitCode,2);
+  release('invalid late reply');
+  assert.equal(await stale,null);
+  const second = await read('job-detail', 2);
+  assert.equal(second.jobs[0].status,'completed');
+  assert.equal(second.jobs[0].exitCode,0);
+  assert.equal((await read('job-list', 3)).jobs.some(job => job.id === first.jobs[0].id),false);
+  assert.equal((await read('job-empty',1)).jobs.length,0);
+  await assert.rejects(read('job-error',1), /暂时无法加载后台任务/);
+  assert.equal((await read('job-error',2)).jobs.length,2);
+  const closing = reader.load('closing', () => new Promise((_, reject) => { release = reject; }));
+  reader.cancel();
+  release(new Error('request aborted'));
+  assert.equal(await closing,null);
+  assert.deepEqual(['running','stopping','killed','completed','failed'].map(nativeJobStatus),
+    ['运行中','正在停止','已终止','已完成','执行失败']);
+});
+
 test('foreground navigation wins over width changes and the session menu keeps the official action order', () => {
   const {nativeCanGoBack,nativeSessionMenu,nativeForkTitle,nativeUtilityMenu}=load('NativeNavigation',{});
   assert.equal(nativeCanGoBack({wide:true,drawerOpen:false,picker:true}),true);
@@ -2462,7 +2495,7 @@ test('foreground navigation wins over width changes and the session menu keeps t
   assert.equal(nativeCanGoBack({wide:false,drawerOpen:false,imagePreview:true}),true);
   assert.equal(nativeCanGoBack({wide:false,drawerOpen:false,filePreview:true}),true);
   assert.equal(nativeCanGoBack({wide:true,drawerOpen:false}),false);
-  assert.equal(nativeSessionMenu(false).map(x=>x.id).join(','),'pin,rename,fork,archive,copyId');
+  assert.equal(nativeSessionMenu(false).map(x=>x.id).join(','),'pin,rename,fork,jobs,archive,copyId');
   assert.equal(nativeSessionMenu(true,true).map(x=>x.id).join(','),'rename,fork,unarchive,copyId');
   assert.equal(nativeForkTitle('task (99999999999999999999)'),'task (100000000000000000000)');
   assert.equal(nativeForkTitle('任务（009）'),'任务（10）');

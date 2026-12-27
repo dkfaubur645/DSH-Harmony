@@ -85,6 +85,32 @@ $scenarios = @(
   [pscustomobject]@{ Screen = 'conversation'; State = 'question-approval-timeout'; Theme = 'dark' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'question-approval-held'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'question-approval-held'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search-error'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search-error'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search-empty'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search-empty'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search-unavailable'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search-unavailable'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search-indexing'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'sidebar'; State = 'session-search-indexing'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'browser'; State = 'file-search'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'browser'; State = 'file-search'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'browser'; State = 'file-search-empty'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'browser'; State = 'file-search-empty'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'browser'; State = 'file-search-partial'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'browser'; State = 'file-search-partial'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'browser'; State = 'file-search-error'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'browser'; State = 'file-search-error'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'job-list'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'job-list'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'job-detail'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'job-detail'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'job-empty'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'job-empty'; Theme = 'dark' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'job-error'; Theme = 'light' },
+  [pscustomobject]@{ Screen = 'conversation'; State = 'job-error'; Theme = 'dark' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'queue-resume'; Theme = 'light' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'queue-resume'; Theme = 'dark' },
   [pscustomobject]@{ Screen = 'conversation'; State = 'queue-steering'; Theme = 'light' },
@@ -245,6 +271,19 @@ function Get-ExpectedMarker {
     'conversation/interaction-approval' { return '等待审批' }
     'conversation/question-approval-timeout' { return '限时审批' }
     'conversation/question-approval-held' { return '已保留审批' }
+    'sidebar/session-search' { return '匹配会话' }
+    'sidebar/session-search-error' { return '正文搜索失败' }
+    'sidebar/session-search-empty' { return '未找到匹配会话' }
+    'sidebar/session-search-unavailable' { return '正文索引不可用' }
+    'sidebar/session-search-indexing' { return '索引构建中' }
+    'browser/file-search' { return 'docs/BUILDING.md' }
+    'browser/file-search-empty' { return '未找到匹配项' }
+    'browser/file-search-partial' { return '部分路径未扫描' }
+    'browser/file-search-error' { return '文件搜索失败' }
+    'conversation/job-list' { return '发布前检查' }
+    'conversation/job-detail' { return '输出总量' }
+    'conversation/job-empty' { return '当前会话没有后台任务' }
+    'conversation/job-error' { return '暂时无法加载后台任务' }
     'conversation/queue-resume' { return '恢复排队' }
     'conversation/queue-steering' { return '实时干预' }
     'conversation/queue-retry' { return '确认发送结果' }
