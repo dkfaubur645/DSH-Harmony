@@ -189,27 +189,34 @@ Run each row on the current build in light and dark, with reduced motion and nor
 | DSH04-09 | Plan Dock, failed update, next turn, nested tool image, no-op write, history replay | Only committed tasks persist until next turn, image opens, no false added lines | Pending |
 | DSH04-10 | automation-editor, edit title of absolute task and project task, change project or directory, preserve long read-only prompts and check first-edit conflicts | UTC instant including seconds and target survive, project and directory mutually exclusive | Pending |
 | DSH04-11 | Background monitor, widget, seven sessions, answer question, disable a notification type during delivery, tap notification from Settings | Active item retained, resolved jobs suppressed, target conversation visible | Pending |
-| DSH04-12 | Sidebar session-search, input, change query, switch archive scope, load more, restore, retry, clear and close | Local matches remain available, correct snippets and index status, no stale results or silent restore. Check empty, unavailable, stable indexing and failure fixtures; verify continuous pages, retained refresh and archive-set requery in model tests or a live Host. | Pending |
-| DSH04-13 | Browser file-search, submit, toggle hidden, ignored and default-exclusion entries, open directory or preview, Back, retry | Root and execution host retained. Check partial, empty and failure fixtures and keyboard insets. | Partial: API 26 Mock HAP `49AD3FD5…` passed all 8 dark/light, normal/reduced-motion scenarios including chip state and result changes, preview/directory Back and retry. Execution-host attribution, keyboard insets, live Host and API 23 remain Pending. |
-| DSH04-14 | Conversation menu job-list, job-detail, manual refresh, job disappears, open another job, retry and Back | Correct session, progress and terminal state, no stale selection or stale missing notice. Check job-empty and job-error. | Pending |
+| DSH04-12 | Sidebar session-search, input, change query, switch archive scope, load more, restore, retry, clear and close | Local matches remain available, correct snippets and index status, no stale results or silent restore. Check empty, unavailable, stable indexing and failure fixtures; verify continuous pages, retained refresh and archive-set requery in model tests or a live Host. | Passed on API 26 Mock HAP `F90837B1…`: 10 dark/light, normal/reduced-motion scenarios covered query, archive scope, pagination, restore, empty, unavailable, stable indexing, failure/retry, clear and close; model contracts cover continuous pages, retained refresh and archive-set requery. Live DSH 0.4.0-rc.1 Host index and account behavior remain Pending. |
+| DSH04-13 | Browser file-search, submit, toggle hidden, ignored and default-exclusion entries, open directory or preview, Back, retry | Root and execution host retained. Check partial, empty and failure fixtures and keyboard insets. | Partial: API 26 Mock HAP `F90837B1…` passed all 8 dark/light, normal/reduced-motion scenarios for reactive filter chips, hidden/ignored/default-exclusion rows, preview/directory Back, empty/partial/error/retry and close. Execution-host attribution, keyboard insets, live Host and API 23 remain Pending. |
+| DSH04-14 | Conversation menu job-list, job-detail, manual refresh, job disappears, open another job, retry and Back | Correct session, progress and terminal state, no stale selection or stale missing notice. Check job-empty and job-error. | Passed on API 26 Mock HAP `F90837B1…`: 8 dark/light, normal/reduced-motion scenarios covered job-list/detail refresh terminal state, disappearing job, switching jobs clears the stale notice, empty, error/retry, System Back and conversation-menu reopen. Live Host session/job attribution and provider progress remain Pending. |
 
-DSH04-13 Mock evidence:
-`artifacts/device-e2e/file-search/file-search-20261227-151357/manifest.json`
-(8/8 scenarios, HAP SHA-256
-`49AD3FD58E85B240FF499FB2614AF026E6A705D0B9CF770A0908C409CA2A026A`).
-The run verified that each filter chip updates its visible checkmark and
-results in both themes, with the accent state confirmed by screenshot review;
-hidden, gitignored and default-excluded entries appear only after their
-matching toggle. It also covered empty, partial and error fixtures, retry,
-directory/preview open, System Back restoration and close. This is Mock-only
-evidence and does not qualify execution-host behavior, keyboard insets, a live
-Host or API 23.
+DSH 0.4 Mock device matrix (2026-12-27):
+
+- DSH04-12:
+  `artifacts/device-e2e/session-search/session-search-20261227-154257/manifest.json`
+  passed 10/10 scenarios.
+- DSH04-13:
+  `artifacts/device-e2e/file-search/file-search-20261227-154722/manifest.json`
+  passed 8/8 scenarios.
+- DSH04-14:
+  `artifacts/device-e2e/jobs/jobs/manifest.json` passed 8/8 scenarios.
+
+All three matrices used the same API 26 Mock Release HAP
+`F90837B13F6A7F1288ACBBBBD1FE101371A19B0C0EFCAB9589D88B3C5F8C3B2C`.
+The light runs enabled reduced motion. These synthetic UI and interaction
+results do not qualify a live Host, provider cadence, account exchange,
+execution-host attribution, keyboard insets or API 23.
 
 ## Remaining device checks
 
-- DSH04-01 through DSH04-12 and DSH04-14 still require fresh device evidence.
-  DSH04-13 has the API 26 Mock evidence above, but execution-host attribution,
-  keyboard insets, a live DSH 0.4.0-rc.1 Host and API 23 remain Pending.
+- DSH04-01 through DSH04-11 still require fresh device evidence. DSH04-12 and
+  DSH04-14 have the API 26 Mock passes above, but live Host session/index/job
+  attribution and provider-backed behavior remain Pending. DSH04-13 remains
+  Partial until execution-host attribution, keyboard insets, a live DSH
+  0.4.0-rc.1 Host and API 23 are verified.
 
 - Community ACL variant and Passkey visibility (2026-12-27): the source
   contract leaves `ACCESS_FIDO2_ONLINEAUTH` out of `community/default`,
@@ -221,20 +228,21 @@ Host or API 23.
   [`2026-12-27-community-acl-variant-e2e.md`](2026-12-27-community-acl-variant-e2e.md).
   Static checks and QA are not device evidence.
 
-- DSH 0.4 static verification on commit `d660a52` passed clean-tree QA
-  `20261227T062230Z-7f803add` (385 Gateway tests, 384 passed, one external
-  credential case skipped, zero failures; 127 states and 57 features mapped).
-  Fresh Release builds were unpacked and verified with `hap-sign-tool`:
-  community `41AE14A886E9461740B2D2351CC112C53DC20A303281CA06C8FA22822F5EAE40`,
-  store HAP `486BD84351E91E601C25B6E216459DDD84FB48A76999B759512AD791539889FA`
-  and `.app` `AC63CE154D337A1C14F39C8D6EC7DF7FF54A68AF890A8D47A106CCF3C16E78CC`,
-  mock `0BBAB379DF3349EF28FFA1385C506B7AF50638892387C07F88DB28B6646A5AFB`,
-  and explicit Passkey `4DC8C7A887A240FCFC94194A37B36DDF7EE85CD77B00A45B54B84E6C133B50B3`.
-  Community, store and mock each contain only `INTERNET` and
-  `KEEP_BACKGROUND_RUNNING`; only Passkey additionally contains FIDO2.
-  These are build and static-test facts. Rows DSH04-12 through DSH04-14 and
-  the ACL installation/login rows remain `Pending` because no HDC device is
-  connected.
+- Final shared-code QA run `20261227T073905Z-9cbd0631` passed: Gateway 389
+  tests, 388 passed, one external-credential case skipped, zero failures;
+  127 states and 57 features mapped. Release products built from shared code
+  at `1322c5d` have these hashes:
+  community HAP `C42E44A4962AB7B80B3FAC67DDECFA91DF17CCC8C8278DC2B914F078F9DD46FE`,
+  mock HAP `F90837B13F6A7F1288ACBBBBD1FE101371A19B0C0EFCAB9589D88B3C5F8C3B2C`,
+  store HAP `F5B819384A2E12593E7C853F966414EB02BE60E629E4AE575608AD3B9C896F62`,
+  store `.app` `BC0FE66D426148D0DED2391F881E7CE078B1A5FD91DEE660846B1A611B26F382`,
+  and explicit Passkey HAP `35A0E2611A8060DD4E3E9986D7F228000E51FC45617CBF2C7DA56C4411BBFEE8`.
+  All are version `0.4.10 (31)`. The four HAPs were unpacked and verified with
+  independent `hap-sign-tool verify-app`; the Store `.app` passed
+  `verify-store-bundle.mjs`. Community, Store and Mock contain only
+  `INTERNET` and `KEEP_BACKGROUND_RUNNING`; only Passkey additionally
+  declares FIDO2. Build and package checks do not replace the pending ACL
+  installation and login rows.
 
 - Stream/subagent reconstruction: STR-R1-R5 passed on Mock HAP SHA-256
   `48B135A79F64D0E761D071CEADCEEBB836659FD2C8D5C11CEF70A12C0E5B1E2C`
