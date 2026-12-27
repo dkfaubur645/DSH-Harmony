@@ -207,6 +207,21 @@ Run each row on the current build in light and dark, with reduced motion and nor
   [`2026-12-27-community-acl-variant-e2e.md`](2026-12-27-community-acl-variant-e2e.md).
   Static checks and QA are not device evidence.
 
+- DSH 0.4 static verification on commit `d660a52` passed clean-tree QA
+  `20261227T062230Z-7f803add` (385 Gateway tests, 384 passed, one external
+  credential case skipped, zero failures; 127 states and 57 features mapped).
+  Fresh Release builds were unpacked and verified with `hap-sign-tool`:
+  community `41AE14A886E9461740B2D2351CC112C53DC20A303281CA06C8FA22822F5EAE40`,
+  store HAP `486BD84351E91E601C25B6E216459DDD84FB48A76999B759512AD791539889FA`
+  and `.app` `AC63CE154D337A1C14F39C8D6EC7DF7FF54A68AF890A8D47A106CCF3C16E78CC`,
+  mock `0BBAB379DF3349EF28FFA1385C506B7AF50638892387C07F88DB28B6646A5AFB`,
+  and explicit Passkey `4DC8C7A887A240FCFC94194A37B36DDF7EE85CD77B00A45B54B84E6C133B50B3`.
+  Community, store and mock each contain only `INTERNET` and
+  `KEEP_BACKGROUND_RUNNING`; only Passkey additionally contains FIDO2.
+  These are build and static-test facts. Rows DSH04-12 through DSH04-14 and
+  the ACL installation/login rows remain `Pending` because no HDC device is
+  connected.
+
 - Stream/subagent reconstruction: STR-R1-R5 passed on Mock HAP SHA-256
   `48B135A79F64D0E761D071CEADCEEBB836659FD2C8D5C11CEF70A12C0E5B1E2C`
   (`artifacts/device-e2e/20261104-stream-reconstruction/recovery/manifest.json`):
