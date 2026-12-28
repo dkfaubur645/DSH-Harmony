@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.md">简体中文</a>
+  <strong>English</strong> · <a href="README.md">简体中文</a> · <a href="https://www.sydxky.cn/detail.php?id=1845">HAP Store</a>
 </p>
 
 ---
@@ -95,7 +95,7 @@ Login stays flexible:
 
 ### 1. Install the app
 
-Download the latest community HAP from [Releases](https://github.com/stlin256/DSH-Harmony/releases) (`DSH-Harmony-<version>-community-arm64.hap`). It targets HarmonyOS 7 / API 23+ on ARM64 phones and tablets.
+Download the community HAP from [HAP Store](https://www.sydxky.cn/detail.php?id=1845) (community distribution) or [GitHub Releases](https://github.com/stlin256/DSH-Harmony/releases) (`DSH-Harmony-<version>-community-arm64.hap`). It targets HarmonyOS 7 / API 23+ on ARM64 phones and tablets.
 
 Install it on a device with Developer mode and USB debugging enabled, using `hdc` from DevEco Studio or the HarmonyOS SDK:
 
